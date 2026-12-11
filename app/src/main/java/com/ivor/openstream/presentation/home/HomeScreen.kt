@@ -204,6 +204,51 @@ fun HomeScreen(
                 .padding(bottom = bottomContentPadding)
         )
     }
+
+    if (needsApiKey) {
+        AlertDialog(
+            onDismissRequest = { },
+            title = { Text(stringResource(R.string.tmdb_key_title)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(stringResource(R.string.tmdb_key_message))
+                    OutlinedTextField(
+                        value = tmdbApiKey,
+                        onValueChange = { tmdbApiKey = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.tmdb_key_hint)) },
+                        enabled = apiKeyValidation != ApiKeyValidationState.VALIDATING
+                    )
+                    when (apiKeyValidation) {
+                        ApiKeyValidationState.INVALID -> Text(
+                            stringResource(R.string.tmdb_key_invalid),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        ApiKeyValidationState.NETWORK_ERROR -> Text(
+                            stringResource(R.string.tmdb_key_network),
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        else -> Unit
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = tmdbApiKey.isNotBlank() && apiKeyValidation != ApiKeyValidationState.VALIDATING,
+                    onClick = { viewModel.submitTmdbApiKey(tmdbApiKey) }
+                ) {
+                    Text(
+                        if (apiKeyValidation == ApiKeyValidationState.VALIDATING) {
+                            stringResource(R.string.tmdb_key_validating)
+                        } else {
+                            stringResource(R.string.tmdb_key_validate)
+                        }
+                    )
+                }
+            }
+        )
+    }
 }
 
 // region Hero

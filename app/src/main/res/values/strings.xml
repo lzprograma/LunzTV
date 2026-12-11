@@ -1238,4 +1238,12 @@
     <string name="vsp_restore_description">Sharper line art without halos, from Anime4K</string>
     <string name="vsp_denoise">Anime4K Denoise</string>
     <string name="vsp_denoise_description">Smooths grain and banding, keeps edges</string>
+
+    <string name="tmdb_key_title">TMDB API key required</string>
+    <string name="tmdb_key_message">The catalog service rejected its API key. Enter your personal TMDB API key to reconnect and reload the catalogs.</string>
+    <string name="tmdb_key_hint">TMDB API key</string>
+    <string name="tmdb_key_invalid">That key was not accepted. Check it and try again.</string>
+    <string name="tmdb_key_network">The key could not be checked right now. Check your connection and try again.</string>
+    <string name="tmdb_key_validate">Validate and continue</string>
+    <string name="tmdb_key_validating">Checking…</string>
 </resources>

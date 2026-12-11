@@ -277,6 +277,12 @@ class HomeViewModel @Inject constructor(
                     }
                 }.mapValues { (_, request) -> request.await() }
             }
+            if (tmdbApiKeyStore.needsApiKey.value) {
+                // Keep cached content visible; on first launch, show the key dialog over the skeleton.
+                val previous = _uiState.value as? HomeUiState.Success
+                if (previous != null) _uiState.value = previous.copy(isRefreshing = false)
+                return@launch
+            }
             if (catalogs.values.all { it.isEmpty() }) {
                 val previous = _uiState.value as? HomeUiState.Success
                 if (previous != null) {

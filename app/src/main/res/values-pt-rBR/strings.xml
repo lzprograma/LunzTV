@@ -968,4 +968,12 @@
     <string name="st_cat_library">Perfis e biblioteca</string>
     <string name="st_cat_about">Ajuda e sobre</string>
     <string name="st_group_gestures">Gestos</string>
+
+    <string name="tmdb_key_title">Chave da API do TMDB necessária</string>
+    <string name="tmdb_key_message">O serviço de catálogos rejeitou a chave de API atual. Informe sua chave pessoal do TMDB para reconectar e carregar os catálogos.</string>
+    <string name="tmdb_key_hint">Chave da API do TMDB</string>
+    <string name="tmdb_key_invalid">Essa chave não foi aceita. Confira e tente novamente.</string>
+    <string name="tmdb_key_network">Não foi possível verificar a chave agora. Confira sua conexão e tente novamente.</string>
+    <string name="tmdb_key_validate">Validar e continuar</string>
+    <string name="tmdb_key_validating">Verificando…</string>
 </resources>

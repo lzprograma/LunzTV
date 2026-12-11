@@ -15,6 +15,12 @@ import retrofit2.http.Query
 import retrofit2.http.QueryMap
 
 interface TmdbApi {
+    /** Validates a user-supplied API key without replacing it with the currently saved key. */
+    @GET("configuration")
+    suspend fun validateApiKey(
+        @Query("api_key") apiKey: String
+    ): retrofit2.Response<okhttp3.ResponseBody>
+
     /** Per-country certifications (US "PG", "R"...) for a movie. */
     @GET("movie/{id}/release_dates")
     suspend fun getMovieReleaseDates(@Path("id") id: Int): ReleaseDatesDto

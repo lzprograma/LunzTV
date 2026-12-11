@@ -42,24 +42,25 @@ object NetworkModule {
 
     @Provides
     @Singleton
-    fun provideAuthInterceptor(): Interceptor = Interceptor { chain ->
+    fun provideAuthInterceptor(apiKeyStore: TmdbApiKeyStore): Interceptor = Interceptor { chain ->
         val original = chain.request()
         val originalHttpUrl = original.url
-        // The key is TMDB's alone: a redirect or an absolute URL to another host on this client
-        // must not carry it there.
+        // Never send a TMDB credential to another host.
         if (originalHttpUrl.host != "api.themoviedb.org") return@Interceptor chain.proceed(original)
+
+        // An explicit key is used only by validation; normal calls use the encrypted user key.
+        val hasExplicitKey = originalHttpUrl.queryParameter("api_key") != null
         val url = originalHttpUrl.newBuilder()
-            .addQueryParameter("api_key", BuildConfig.TMDB_API_KEY)
             .apply {
-                // No adult titles anywhere in the app, for every profile.
-                if (originalHttpUrl.queryParameter("include_adult") == null) addQueryParameter("include_adult", "false")
+                if (!hasExplicitKey) addQueryParameter("api_key", apiKeyStore.currentKey())
+                if (originalHttpUrl.queryParameter("include_adult") == null) {
+                    addQueryParameter("include_adult", "false")
+                }
             }
             .build()
-
-        val request = original.newBuilder()
-            .url(url)
-            .build()
-        chain.proceed(request)
+        val response = chain.proceed(original.newBuilder().url(url).build())
+        if (response.code == 401 && !hasExplicitKey) apiKeyStore.markRejected()
+        response
     }
 
     /** TMDB answers on disk, sized by the Cache size setting (read once, at start). */
