@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Brand / system -->
-    <string name="app_name">OpenStream</string>
+    <string name="app_name">LunzTV</string>
     <string name="download_channel_name">डाउनलोड</string>
 
     <!-- Bottom navigation / rail -->
