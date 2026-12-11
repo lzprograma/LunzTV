@@ -28,6 +28,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import com.ivor.openstream.data.license.LicenseManager
+import com.ivor.openstream.presentation.license.LicenseGate
 import com.ivor.openstream.presentation.navigation.AppNavigation
 import com.ivor.openstream.presentation.navigation.DeepLinkRequest
 import com.ivor.openstream.presentation.navigation.DeepLinks
@@ -135,6 +137,7 @@ class MainActivity : ComponentActivity() {
                 applyAppWindowChrome(window, ignoreSafeAreas)
                 ViewCompat.requestApplyInsets(window.decorView)
             }
+            var licenseStatus by remember { mutableStateOf(LicenseManager.status(applicationContext)) }
             val tvMode = rememberTvMode()
             val amoled = settings.amoledBlack
             val darkTheme = if (tvMode) true else when (settings.themeMode) {
@@ -151,7 +154,13 @@ class MainActivity : ComponentActivity() {
                 // Most screens draw their own background without a Scaffold, so this root
                 // Surface is what gives un-styled Text the theme's onBackground color.
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-                    if (tvMode) {
+                    if (licenseStatus != LicenseManager.Status.VALID_MONTHLY &&
+                        licenseStatus != LicenseManager.Status.VALID_PERMANENT
+                    ) {
+                        LicenseGate { key ->
+                            LicenseManager.activate(applicationContext, key).also { licenseStatus = it }
+                        }
+                    } else if (tvMode) {
                         TvNavigation()
                     } else {
                         // Haptics off: every screen's ticks and taps go to a feedback that does nothing.
