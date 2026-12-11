@@ -54,7 +54,7 @@ object LicenseManager {
             if (fields.size != 5 ||
                 fields[0] != PRODUCT ||
                 fields[1] != VERSION ||
-                fields[4].isBlank()
+                fields[4].isBlank() || fields[4].any { it.isWhitespace() }
             ) {
                 return Status.INVALID
             }
