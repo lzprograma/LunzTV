@@ -1,52 +1,43 @@
-# Gerenciamento de licenças LunzTV
+# Licenças LunzTV — ECDSA P-256
 
-## Regra de segurança
+O aplicativo verifica licenças offline com ECDSA sobre a curva P-256 e SHA-256. Não usa RSA.
 
-O aplicativo Android contém somente a chave pública. A chave privada **nunca** deve ser incluída no APK, no código-fonte versionado, em logs ou em mensagens. Quem extrair o APK consegue extrair qualquer segredo embutido nele.
+## Arquitetura
 
-## Criar o par de chaves
+- O app Android contém somente a chave pública em `LicenseKeys.kt`.
+- O gerador Python mantém a chave privada fora do repositório e do APK.
+- Tokens começam com `lunz-` e contêm o payload JSON codificado em Base64URL mais a assinatura ECDSA DER.
+- O payload inclui versão, tipo, vencimento em epoch milliseconds e ID individual.
 
-Requisitos: Python 3.10+ e OpenSSL disponível no PATH.
-
-Na raiz do repositório:
-
-```bash
-python3 scripts/lunztv_license.py init
-```
-
-O comando:
-- cria uma chave RSA de 3072 bits em `~/.config/lunztv/license-private.pem` (permissões restritas quando suportadas);
-- atualiza `LicenseKeys.kt` com a chave pública correspondente;
-- não sobrescreve uma chave privada existente.
-
-Faça pelo menos um backup offline e protegido da chave privada. Versione a alteração de `LicenseKeys.kt`, mas **nunca** a chave privada.
-
-## Gerar uma licença de 30 dias
+## Dependências
 
 ```bash
-python3 scripts/lunztv_license.py sign --kind MONTHLY --days 30
+python -m pip install cryptography
 ```
 
-Licença permanente:
+## Gerar um novo par de chaves
 
 ```bash
-python3 scripts/lunztv_license.py sign --kind PERMANENT
+python scripts/lunztv_license.py init
 ```
 
-O token impresso usa o formato já validado pelo app: `base64url(payload).base64url(signature)`, com assinatura RSA/SHA-256 compatível com `SHA256withRSA` do Android.
+O comando cria a chave privada em `~/.config/lunztv/lunz_private.pem` e atualiza a chave pública Kotlin. Não versionar a chave privada. Faça backup offline.
 
-## Rotacionar uma chave perdida ou comprometida
+**Atenção:** a rotação troca a chave pública do app. Licenças emitidas com a chave anterior deixam de validar nas versões que usam a nova chave. Publique o app atualizado antes de emitir licenças com a nova chave.
+
+## Emitir licenças
 
 ```bash
-python3 scripts/lunztv_license.py init --rotate
+python scripts/lunztv_license.py generate --type MONTHLY --days 30
+python scripts/lunztv_license.py generate --type PERMANENT
 ```
 
-A chave anterior é preservada com sufixo de backup local, uma nova chave é gerada e `LicenseKeys.kt` é atualizado. **Todos os tokens assinados pela chave pública anterior deixam de validar**; publique uma nova versão do app antes de emitir licenças com a chave nova.
+O token resultante tem o formato `lunz-<payload-base64url>.<assinatura-base64url>`.
 
-## Operação recomendada
+## Verificação no Android
 
-- Mantenha a chave privada em armazenamento offline criptografado, com backup redundante.
-- Restrinja o acesso à máquina/conta que assina licenças.
-- Não coloque a chave privada em GitHub Actions, a menos que exista uma necessidade operacional real; se usar CI, prefira um secret protegido e acesso mínimo.
-- O keystore de assinatura do APK (`OPENSTREAM_KEYSTORE_*`) é independente da chave RSA de licenças.
-- O formato atual é offline: não oferece revogação remota nem proteção forte contra adulteração do relógio do dispositivo.
+`LicenseManager.inspect(token)` valida um token antes da ativação e devolve status, tipo, ID e dias restantes. `activate(context, token)` só armazena licenças válidas. `info(context)` recupera os dados da licença ativada.
+
+## Limitações offline
+
+A assinatura impede fabricar ou alterar tokens sem a chave privada. Um app offline não consegue garantir revogação remota nem impedir completamente adulteração do relógio do dispositivo ou modificação do próprio APK. Para essas garantias, seria necessário um serviço de ativação e controles adicionais.
