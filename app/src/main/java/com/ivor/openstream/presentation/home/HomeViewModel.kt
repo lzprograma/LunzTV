@@ -31,6 +31,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOn
@@ -267,12 +268,22 @@ class HomeViewModel @Inject constructor(
         serviceRowsJob?.cancel()
         viewModelScope.launch {
             if (showLoading) _uiState.value = HomeUiState.Loading
-            val catalogs = coroutineScope {
-                AnimeCatalog.entries.associateWith { catalog -> async { repository.getCatalog(catalog, forceRefresh) } }
-                    .mapValues { (_, request) -> request.await().getOrDefault(emptyList()) }
+            // A failing catalog must not cancel its siblings or erase an already visible feed.
+            val catalogs = supervisorScope {
+                AnimeCatalog.entries.associateWith { catalog ->
+                    async {
+                        runCatching { repository.getCatalog(catalog, forceRefresh).getOrDefault(emptyList()) }
+                            .getOrDefault(emptyList())
+                    }
+                }.mapValues { (_, request) -> request.await() }
             }
             if (catalogs.values.all { it.isEmpty() }) {
-                _uiState.value = HomeUiState.Error(context.getString(R.string.st_could_not_catalog))
+                val previous = _uiState.value as? HomeUiState.Success
+                if (previous != null) {
+                    _uiState.value = previous.copy(isRefreshing = false)
+                } else {
+                    _uiState.value = HomeUiState.Error(context.getString(R.string.st_could_not_catalog))
+                }
                 return@launch
             }
 
