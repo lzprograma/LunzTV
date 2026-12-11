@@ -1,7 +1,7 @@
 package com.ivor.openstream.data.license
 
 import android.content.Context
-import android.util.Base64
+import java.util.Base64
 import java.security.KeyFactory
 import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
@@ -52,7 +52,7 @@ object LicenseManager {
                 return Status.INVALID
             }
 
-            val publicKeyBytes = Base64.decode(PUBLIC_KEY_B64, Base64.DEFAULT)
+            val publicKeyBytes = Base64.getDecoder().decode(PUBLIC_KEY_B64)
             val publicKey = KeyFactory.getInstance("RSA")
                 .generatePublic(X509EncodedKeySpec(publicKeyBytes))
             val verifier = Signature.getInstance("SHA256withRSA")
