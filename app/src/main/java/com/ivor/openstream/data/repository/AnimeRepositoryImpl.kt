@@ -3,9 +3,11 @@ package com.ivor.openstream.data.repository
 import android.content.SharedPreferences
 import android.content.res.Resources
 import com.ivor.openstream.data.remote.TmdbApi
+import com.ivor.openstream.data.remote.TvMazeApi
 import com.ivor.openstream.data.remote.model.AnimeDetailsDto
 import com.ivor.openstream.data.remote.model.AnimeDto
 import com.ivor.openstream.data.remote.model.SeasonDetailsDto
+import com.ivor.openstream.data.remote.model.TvMazeShowDto
 import com.ivor.openstream.data.settings.AppSettingsStore
 import com.ivor.openstream.domain.repository.AnimeRepository
 import kotlinx.coroutines.async
@@ -24,6 +26,7 @@ import javax.inject.Named
 
 class AnimeRepositoryImpl @Inject constructor(
     private val api: TmdbApi,
+    private val tvMazeApi: TvMazeApi,
     /** Checks with TMDB before answering; for pull to refresh. */
     @Named(NetworkModule.FRESH_TMDB) private val freshApi: TmdbApi,
     private val sharedPreferences: SharedPreferences,
@@ -91,13 +94,15 @@ class AnimeRepositoryImpl @Inject constructor(
             AnimeCatalog.TRENDING -> api.getTrendingAll("week").results
                 // The mixed feed also lists people.
                 .filter { it.mediaType == "movie" || it.mediaType == "tv" }
-            AnimeCatalog.NEW_EPISODES -> api.getOnTheAir().results
+            AnimeCatalog.NEW_EPISODES -> tvMazeSchedule(api).ifEmpty { api.getOnTheAir().results }
             AnimeCatalog.POPULAR_MOVIES -> api.discoverMovieWith(
                 mapOf("sort_by" to "popularity.desc", "vote_count.gte" to "300", "include_adult" to "false") + movieKids
             ).results.map { it.copy(mediaType = "movie") }
-            AnimeCatalog.POPULAR_SERIES -> api.discoverTvWith(
-                mapOf("sort_by" to "popularity.desc", "vote_count.gte" to "200", "include_adult" to "false") + tvKids
-            ).results.map { it.copy(mediaType = "tv") }
+            AnimeCatalog.POPULAR_SERIES -> tvMazePopularSeries(api).ifEmpty {
+                api.discoverTvWith(
+                    mapOf("sort_by" to "popularity.desc", "vote_count.gte" to "200", "include_adult" to "false") + tvKids
+                ).results.map { it.copy(mediaType = "tv") }
+            }
             AnimeCatalog.TOP_RATED_MOVIES -> api.discoverMovieWith(
                 mapOf("sort_by" to "vote_average.desc", "vote_count.gte" to "3000", "include_adult" to "false") + movieKids
             ).results.map { it.copy(mediaType = "movie") }
@@ -133,6 +138,68 @@ class AnimeRepositoryImpl @Inject constructor(
             moviesPreFiltered = moviesPreFiltered
         )
     }
+
+    /**
+     * TVmaze is the discovery source for series. Before a title enters the app, resolve its
+     * name against TMDB and retain the TMDB ID: details, watch history and playback depend on it.
+     * Unmatched/ambiguous TVmaze records are skipped instead of poisoning navigation with IDs
+     * from a different database.
+     */
+    private suspend fun tvMazePopularSeries(tmdb: TmdbApi): List<AnimeDto> {
+        val candidates = try {
+            tvMazeApi.getShows(page = 0)
+                .sortedByDescending { it.rating?.average ?: 0.0 }
+                .take(TVMAZE_SERIES_LIMIT)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return resolveTvMazeShows(candidates, tmdb)
+    }
+
+    /** TVmaze's schedule supplies the new-episode candidates; TMDB still supplies app IDs/artwork. */
+    private suspend fun tvMazeSchedule(tmdb: TmdbApi): List<AnimeDto> {
+        val today = java.time.LocalDate.now().toString()
+        val candidates = try {
+            tvMazeApi.getSchedule(country = watchRegion(), date = today)
+                .asSequence()
+                .map { it.show }
+                .distinctBy { it.id }
+                .toList()
+                .take(TVMAZE_SCHEDULE_LIMIT)
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            return emptyList()
+        }
+        return resolveTvMazeShows(candidates, tmdb)
+    }
+
+    private suspend fun resolveTvMazeShows(
+        shows: List<TvMazeShowDto>,
+        tmdb: TmdbApi
+    ): List<AnimeDto> = coroutineScope {
+        shows.map { show ->
+            async {
+                try {
+                    val expected = normalizeTitle(show.name)
+                    tmdb.searchTv(show.name, 1).results
+                        .firstOrNull { normalizeTitle(it.name) == expected }
+                        ?.copy(mediaType = "tv")
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }.awaitAll().filterNotNull()
+            .distinctBy { it.id }
+            .sortedByDescending { it.popularity ?: 0.0 }
+    }
+
+    private fun normalizeTitle(value: String): String =
+        value.lowercase(Locale.ROOT).filter(Char::isLetterOrDigit)
 
     override suspend fun getServiceCatalog(service: StreamingService, forceRefresh: Boolean): Result<List<AnimeDto>> {
         val region = watchRegion()
@@ -293,6 +360,8 @@ class AnimeRepositoryImpl @Inject constructor(
         const val ANIMATION_GENRE = 16
         const val CATALOG_TTL_MS = 3 * 60 * 60 * 1000L
         const val SERVICE_ROW_SIZE = 20
+        const val TVMAZE_SERIES_LIMIT = 12
+        const val TVMAZE_SCHEDULE_LIMIT = 16
         const val RECENT_EPISODE_DAYS = 7L
         const val DEFAULT_WATCH_REGION = "US"
     }
