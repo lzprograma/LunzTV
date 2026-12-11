@@ -19,6 +19,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.VerifiedUser
@@ -182,17 +183,15 @@ fun LicenseGate(onActivate: (String) -> LicenseManager.Status) {
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (statusIsSuccess) {
-                            Icon(
-                                Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                        Icon(
+                            imageVector = if (statusIsSuccess) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+                            contentDescription = null,
+                            tint = if (statusIsSuccess) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error
+                        )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = statusMessage,
-                            modifier = Modifier.padding(start = 8.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (statusIsSuccess) MaterialTheme.colorScheme.primary
                             else MaterialTheme.colorScheme.error
