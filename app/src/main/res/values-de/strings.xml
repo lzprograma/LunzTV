@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">OpenStream</string>
+    <string name="app_name">LunzTV</string>
     <string name="download_channel_name">Downloads</string>
     <string name="nav_home">Start</string>
     <string name="nav_search">Suche</string>
