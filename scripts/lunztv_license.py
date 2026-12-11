@@ -1,145 +1,140 @@
 #!/usr/bin/env python3
-"""Generate and sign offline LunzTV licenses without putting private keys in Git."""
+"""Issue signed LunzTV licenses using ECDSA P-256 (no RSA)."""
 
 from __future__ import annotations
 
 import argparse
 import base64
-import subprocess
-import sys
+import json
+import os
+import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec
+
 ROOT = Path(__file__).resolve().parents[1]
-KOTLIN_PUBLIC_KEY = ROOT / "app/src/main/java/com/ivor/openstream/data/license/LicenseKeys.kt"
-DEFAULT_PRIVATE_KEY = Path.home() / ".config" / "lunztv" / "license-private.pem"
-
-
-def run_openssl(args: list[str], *, input_bytes: bytes | None = None) -> bytes:
-    try:
-        result = subprocess.run(
-            ["openssl", *args],
-            input=input_bytes,
-            check=True,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-    except FileNotFoundError as exc:
-        raise RuntimeError("OpenSSL não foi encontrado. Instale o OpenSSL e tente novamente.") from exc
-    except subprocess.CalledProcessError as exc:
-        detail = exc.stderr.decode("utf-8", errors="replace").strip()
-        raise RuntimeError(f"OpenSSL falhou: {detail}") from exc
-    return result.stdout
+KOTLIN_KEYS = ROOT / "app/src/main/java/com/ivor/openstream/data/license/LicenseKeys.kt"
+DEFAULT_PRIVATE_KEY = Path.home() / ".config" / "lunztv" / "lunz_private.pem"
 
 
 def b64url(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).decode("ascii").rstrip("=")
 
 
-def private_key_path(value: str | None) -> Path:
+def private_path(value: str | None) -> Path:
     return Path(value).expanduser() if value else DEFAULT_PRIVATE_KEY
 
 
-def init_keys(args: argparse.Namespace) -> None:
-    private_path = private_key_path(args.private_key)
-    if private_path.exists() and not args.rotate:
-        raise RuntimeError(
-            f"A chave privada já existe em {private_path}. Nada foi sobrescrito. "
-            "Use --rotate somente se quiser invalidar as licenças antigas."
-        )
-
-    private_path.parent.mkdir(parents=True, exist_ok=True)
-    if private_path.exists():
-        backup = private_path.with_name(
-            private_path.name + ".backup-" + datetime.now().strftime("%Y%m%d-%H%M%S")
-        )
-        private_path.replace(backup)
-        print(f"Chave anterior preservada em: {backup}")
-
-    run_openssl([
-        "genpkey", "-algorithm", "RSA",
-        "-pkeyopt", "rsa_keygen_bits:3072",
-        "-out", str(private_path),
-    ])
-    try:
-        private_path.chmod(0o600)
-    except OSError:
-        pass
-
-    public_der = run_openssl([
-        "pkey", "-in", str(private_path), "-pubout", "-outform", "DER"
-    ])
-    public_b64 = base64.b64encode(public_der).decode("ascii")
-    KOTLIN_PUBLIC_KEY.parent.mkdir(parents=True, exist_ok=True)
-    KOTLIN_PUBLIC_KEY.write_text(
+def write_public_key(public_key: ec.EllipticCurvePublicKey) -> str:
+    der = public_key.public_bytes(
+        encoding=serialization.Encoding.DER,
+        format=serialization.PublicFormat.SubjectPublicKeyInfo,
+    )
+    encoded = base64.b64encode(der).decode("ascii")
+    KOTLIN_KEYS.parent.mkdir(parents=True, exist_ok=True)
+    KOTLIN_KEYS.write_text(
         "package com.ivor.openstream.data.license\n\n"
-        "/** Generated public key. The private key must remain outside the repository. */\n"
+        "/** Generated LunzTV ECDSA P-256 public key. */\n"
         "internal object LicenseKeys {\n"
-        f'    const val PUBLIC_KEY_B64 = "{public_b64}"\n'
+        f'    const val PUBLIC_KEY_B64 = "{encoded}"\n'
         "}\n",
         encoding="utf-8",
     )
-
-    print("Par RSA de 3072 bits criado.")
-    print(f"Chave privada (NÃO envie ao Git): {private_path}")
-    print(f"Chave pública atualizada em: {KOTLIN_PUBLIC_KEY}")
-    print("Faça backup offline da chave privada. Depois, versione somente LicenseKeys.kt.")
-    print("A rotação da chave pública invalida tokens assinados pela chave anterior.")
+    return encoded
 
 
-def sign_license(args: argparse.Namespace) -> None:
-    private_path = private_key_path(args.private_key)
-    if not private_path.is_file():
-        raise RuntimeError(
-            f"Chave privada não encontrada: {private_path}. Execute primeiro o comando init."
+def init(args: argparse.Namespace) -> None:
+    path = private_path(args.private_key)
+    if path.exists() and not args.rotate:
+        raise SystemExit(
+            f"Já existe uma chave em {path}. Use --rotate apenas se quiser "
+            "invalidar todas as licenças emitidas pela chave anterior."
         )
 
-    license_id = args.license_id or uuid.uuid4().hex
-    if not license_id or "|" in license_id or any(ch.isspace() for ch in license_id):
-        raise RuntimeError("O ID da licença não pode estar vazio, conter espaços ou '|'.")
-    if args.kind == "MONTHLY":
-        if args.days < 1 or args.days > 3650:
-            raise RuntimeError("--days deve estar entre 1 e 3650.")
-        expiry_ms = int((datetime.now(timezone.utc) + timedelta(days=args.days)).timestamp() * 1000)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        backup = path.with_name(path.name + ".backup-" + datetime.now().strftime("%Y%m%d-%H%M%S"))
+        path.replace(backup)
+        print(f"Chave anterior guardada em: {backup}")
+
+    private_key = ec.generate_private_key(ec.SECP256R1())
+    path.write_bytes(private_key.private_bytes(
+        encoding=serialization.Encoding.PEM,
+        format=serialization.PrivateFormat.PKCS8,
+        encryption_algorithm=serialization.NoEncryption(),
+    ))
+    try:
+        path.chmod(0o600)
+    except OSError:
+        pass
+
+    public_b64 = write_public_key(private_key.public_key())
+    print("Par ECDSA P-256 criado.")
+    print(f"Chave privada: {path} (NÃO enviar ao GitHub nem incluir no APK)")
+    print(f"Chave pública instalada em: {KOTLIN_KEYS}")
+    print(f"PUBLIC_KEY_B64={public_b64}")
+    print("Faça backup offline da chave privada. Recompile e distribua o app após qualquer rotação.")
+
+
+def generate(args: argparse.Namespace) -> None:
+    path = private_path(args.private_key)
+    if not path.is_file():
+        raise SystemExit(f"Chave privada não encontrada: {path}. Baixe/instale a chave de emissão ou execute init.")
+
+    private_key = serialization.load_pem_private_key(path.read_bytes(), password=None)
+    if not isinstance(private_key, ec.EllipticCurvePrivateKey):
+        raise SystemExit("A chave privada não é uma chave EC compatível.")
+    if not isinstance(private_key.curve, ec.SECP256R1):
+        raise SystemExit("A curva da chave precisa ser P-256.")
+
+    if args.type == "MONTHLY":
+        if not 1 <= args.days <= 3650:
+            raise SystemExit("--days precisa estar entre 1 e 3650.")
+        expires = int((datetime.now(timezone.utc) + timedelta(days=args.days)).timestamp() * 1000)
     else:
-        expiry_ms = 0
+        expires = 0
 
-    payload = f"LUNZTV|1|{args.kind}|{expiry_ms}|{license_id}".encode("utf-8")
-    signature = run_openssl(
-        ["dgst", "-sha256", "-sign", str(private_path)],
-        input_bytes=payload,
-    )
-    token = f"{b64url(payload)}.{b64url(signature)}"
+    payload = {
+        "version": 1,
+        "type": args.type,
+        "expires": expires,
+        "id": args.license_id or uuid.uuid4().hex,
+    }
+    if not payload["id"] or any(c.isspace() for c in payload["id"]):
+        raise SystemExit("O ID não pode ser vazio nem conter espaços.")
+
+    payload_bytes = json.dumps(payload, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    signature = private_key.sign(payload_bytes, ec.ECDSA(hashes.SHA256()))
+    token = "lunz-" + b64url(payload_bytes) + "." + b64url(signature)
+
     print(token)
+    print(f"Tipo: {args.type}")
+    print(f"ID: {payload['id']}")
+    print(f"Validade: {args.days} dias" if args.type == "MONTHLY" else "Validade: permanente")
 
 
-def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Gerenciador local de chaves e licenças offline do LunzTV."
-    )
-    subparsers = parser.add_subparsers(dest="command", required=True)
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Gerador oficial de licenças LunzTV (ECDSA P-256).")
+    sub = parser.add_subparsers(dest="command", required=True)
 
-    init_parser = subparsers.add_parser("init", help="Gera um par RSA e atualiza a chave pública Android.")
-    init_parser.add_argument("--private-key", help="Caminho da chave privada (padrão: ~/.config/lunztv/license-private.pem).")
-    init_parser.add_argument("--rotate", action="store_true", help="Preserva a chave anterior e gera outra; tokens antigos deixam de validar.")
-    init_parser.set_defaults(func=init_keys)
+    p_init = sub.add_parser("init", help="Gera novo par e atualiza a chave pública Kotlin.")
+    p_init.add_argument("--private-key", help="Destino da chave privada.")
+    p_init.add_argument("--rotate", action="store_true", help="Rotaciona a chave e invalida licenças antigas.")
+    p_init.set_defaults(func=init)
 
-    sign_parser = subparsers.add_parser("sign", help="Assina e imprime um token de licença.")
-    sign_parser.add_argument("--private-key", help="Caminho da chave privada.")
-    sign_parser.add_argument("--kind", choices=("MONTHLY", "PERMANENT"), default="MONTHLY")
-    sign_parser.add_argument("--days", type=int, default=30, help="Duração em dias para licença MONTHLY (padrão: 30).")
-    sign_parser.add_argument("--license-id", help="ID opcional; um UUID será criado se omitido.")
-    sign_parser.set_defaults(func=sign_license)
+    p_gen = sub.add_parser("generate", help="Gera uma licença assinada.")
+    p_gen.add_argument("--private-key", help="Caminho alternativo da chave privada.")
+    p_gen.add_argument("--type", choices=("MONTHLY", "PERMANENT"), required=True)
+    p_gen.add_argument("--days", type=int, default=30)
+    p_gen.add_argument("--license-id", help="ID personalizado opcional.")
+    p_gen.set_defaults(func=generate)
 
     args = parser.parse_args()
-    try:
-        args.func(args)
-    except RuntimeError as exc:
-        print(f"Erro: {exc}", file=sys.stderr)
-        return 1
-    return 0
+    args.func(args)
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    main()
