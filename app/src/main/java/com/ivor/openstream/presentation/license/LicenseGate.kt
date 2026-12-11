@@ -1,14 +1,30 @@
 package com.ivor.openstream.presentation.license
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -20,6 +36,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.ivor.openstream.data.license.LicenseManager
@@ -27,42 +45,165 @@ import com.ivor.openstream.data.license.LicenseManager
 @Composable
 fun LicenseGate(onActivate: (String) -> LicenseManager.Status) {
     var key by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("Insira sua chave de licença para desbloquear o LunzTV.") }
+    var status by remember { mutableStateOf<LicenseManager.Status?>(null) }
 
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(28.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
+    val statusMessage = when (status) {
+        LicenseManager.Status.VALID_MONTHLY -> "Licença mensal ativada. Aproveite o LunzTV."
+        LicenseManager.Status.VALID_PERMANENT -> "Licença permanente ativada. Acesso liberado."
+        LicenseManager.Status.EXPIRED -> "Esta licença expirou. Gere ou solicite uma nova chave."
+        LicenseManager.Status.INVALID -> "Não foi possível validar esta chave. Confira o código e tente novamente."
+        LicenseManager.Status.NOT_ACTIVATED -> "Insira uma chave para continuar."
+        null -> null
+    }
+    val statusIsSuccess = status == LicenseManager.Status.VALID_MONTHLY ||
+        status == LicenseManager.Status.VALID_PERMANENT
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        MaterialTheme.colorScheme.surface,
+                        MaterialTheme.colorScheme.surfaceContainerHighest,
+                        MaterialTheme.colorScheme.surface
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .widthIn(max = 480.dp)
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+            shape = RoundedCornerShape(30.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surface
+            ),
+            elevation = CardDefaults.cardElevation(defaultElevation = 10.dp)
         ) {
-            Text("LunzTV", style = MaterialTheme.typography.headlineLarge)
-            Spacer(Modifier.height(12.dp))
-            Text("Ativação de licença", style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(8.dp))
-            Text(message, style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(20.dp))
-            OutlinedTextField(
-                value = key,
-                onValueChange = { key = it },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("Chave de licença") },
-                minLines = 2,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None)
-            )
-            Spacer(Modifier.height(16.dp))
-            Button(
-                onClick = {
-                    message = when (onActivate(key)) {
-                        LicenseManager.Status.VALID_MONTHLY -> "Licença mensal ativada. Aproveite o LunzTV!"
-                        LicenseManager.Status.VALID_PERMANENT -> "Licença permanente ativada. Acesso liberado!"
-                        LicenseManager.Status.EXPIRED -> "Esta licença mensal expirou."
-                        LicenseManager.Status.INVALID -> "Chave inválida. Verifique e tente novamente."
-                        LicenseManager.Status.NOT_ACTIVATED -> "Insira uma chave de licença."
-                    }
-                },
-                enabled = key.isNotBlank()
+            Column(
+                modifier = Modifier.padding(horizontal = 26.dp, vertical = 30.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
             ) {
-                Text("Ativar licença")
+                Surface(
+                    modifier = Modifier.height(68.dp),
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.primaryContainer
+                ) {
+                    Box(
+                        modifier = Modifier.padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.VerifiedUser,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text(
+                    text = "LUNZTV",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Acesso à sua experiência",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Ative sua licença para desbloquear o aplicativo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(26.dp))
+
+                OutlinedTextField(
+                    value = key,
+                    onValueChange = {
+                        key = it
+                        status = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Chave de licença") },
+                    placeholder = { Text("Cole sua chave aqui") },
+                    leadingIcon = {
+                        Icon(Icons.Default.Key, contentDescription = null)
+                    },
+                    trailingIcon = {
+                        if (key.isNotEmpty()) {
+                            IconButton(onClick = {
+                                key = ""
+                                status = null
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = "Limpar chave")
+                            }
+                        }
+                    },
+                    minLines = 2,
+                    maxLines = 4,
+                    shape = RoundedCornerShape(16.dp),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.None,
+                        autoCorrect = false
+                    )
+                )
+
+                Spacer(Modifier.height(18.dp))
+                Button(
+                    onClick = { status = onActivate(key.trim()) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(54.dp),
+                    enabled = key.isNotBlank(),
+                    shape = RoundedCornerShape(16.dp)
+                ) {
+                    Icon(Icons.Default.Lock, contentDescription = null)
+                    Spacer(Modifier.height(0.dp))
+                    Text(
+                        text = "  Ativar licença",
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                if (statusMessage != null) {
+                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (statusIsSuccess) {
+                            Icon(
+                                Icons.Default.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                        Spacer(Modifier.height(0.dp))
+                        Text(
+                            text = statusMessage,
+                            modifier = Modifier.padding(start = 8.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (statusIsSuccess) MaterialTheme.colorScheme.primary
+                            else MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(22.dp))
+                Text(
+                    text = "A validação da licença é feita no dispositivo.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }
