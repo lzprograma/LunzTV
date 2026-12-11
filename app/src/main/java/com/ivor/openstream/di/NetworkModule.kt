@@ -78,13 +78,31 @@ object NetworkModule {
      */
     @Provides
     @Singleton
-    fun provideOkHttpClient(authInterceptor: Interceptor, dns: AppDns, cache: Cache): OkHttpClient {
+    fun provideOkHttpClient(
+        authInterceptor: Interceptor,
+        dns: AppDns,
+        cache: Cache,
+        apiKeyStore: TmdbApiKeyStore
+    ): OkHttpClient {
         return OkHttpClient.Builder()
             .dns(dns)
             .cache(cache)
             .addInterceptor(authInterceptor)
             .addInterceptor(StaleIfErrorInterceptor())
             .addInterceptor(createLoggingInterceptor(detailed = BuildConfig.DEBUG))
+            // This network interceptor sees a real 401 before stale-if-error can serve cached
+            // metadata, so an invalid key still opens the recovery dialog when cache exists.
+            .addNetworkInterceptor(Interceptor { chain ->
+                val response = chain.proceed(chain.request())
+                val requestUrl = chain.request().url
+                if (requestUrl.host == "api.themoviedb.org" &&
+                    requestUrl.queryParameter("api_key") != null &&
+                    response.code == 401
+                ) {
+                    apiKeyStore.markRejected()
+                }
+                response
+            })
             .addNetworkInterceptor(MetadataCacheHeadersInterceptor())
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

@@ -134,7 +134,7 @@ fun HomeScreen(
         when (val state = uiState) {
             HomeUiState.Loading -> HomeSkeleton()
 
-            is HomeUiState.Error -> HomeError(onRetry = { viewModel.loadData() })
+            is HomeUiState.Error -> if (needsApiKey) HomeSkeleton() else HomeError(onRetry = { viewModel.loadData() })
 
             is HomeUiState.Success -> PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
