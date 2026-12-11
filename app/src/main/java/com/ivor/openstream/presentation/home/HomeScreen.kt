@@ -38,9 +38,6 @@ import com.ivor.openstream.domain.model.Profile
 import com.ivor.openstream.presentation.profiles.ProfileSwitchButton
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.SnackbarDuration
@@ -112,9 +109,6 @@ fun HomeScreen(
     val continueWatching by viewModel.continueWatching.collectAsState()
     val matches by viewModel.matches.collectAsState()
     val rowOrder by viewModel.rowOrder.collectAsState()
-    val needsApiKey by viewModel.needsApiKey.collectAsState()
-    val apiKeyValidation by viewModel.apiKeyValidationState.collectAsState()
-    var tmdbApiKey by remember { mutableStateOf("") }
     val open: (AnimeDto) -> Unit = { onAnimeClick(it.id, if (it.isMovie) "movie" else "tv") }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -140,7 +134,7 @@ fun HomeScreen(
         when (val state = uiState) {
             HomeUiState.Loading -> HomeSkeleton()
 
-            is HomeUiState.Error -> if (needsApiKey) HomeSkeleton() else HomeError(onRetry = { viewModel.loadData() })
+            is HomeUiState.Error -> HomeError(onRetry = { viewModel.loadData() })
 
             is HomeUiState.Success -> PullToRefreshBox(
                 isRefreshing = state.isRefreshing,
@@ -211,50 +205,6 @@ fun HomeScreen(
         )
     }
 
-    if (needsApiKey) {
-        AlertDialog(
-            onDismissRequest = { },
-            title = { Text(stringResource(R.string.tmdb_key_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(stringResource(R.string.tmdb_key_message))
-                    OutlinedTextField(
-                        value = tmdbApiKey,
-                        onValueChange = { tmdbApiKey = it },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.tmdb_key_hint)) },
-                        enabled = apiKeyValidation != ApiKeyValidationState.VALIDATING
-                    )
-                    when (apiKeyValidation) {
-                        ApiKeyValidationState.INVALID -> Text(
-                            stringResource(R.string.tmdb_key_invalid),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        ApiKeyValidationState.NETWORK_ERROR -> Text(
-                            stringResource(R.string.tmdb_key_network),
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        else -> Unit
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = tmdbApiKey.isNotBlank() && apiKeyValidation != ApiKeyValidationState.VALIDATING,
-                    onClick = { viewModel.submitTmdbApiKey(tmdbApiKey) }
-                ) {
-                    Text(
-                        if (apiKeyValidation == ApiKeyValidationState.VALIDATING) {
-                            stringResource(R.string.tmdb_key_validating)
-                        } else {
-                            stringResource(R.string.tmdb_key_validate)
-                        }
-                    )
-                }
-            }
-        )
-    }
 }
 
 // region Hero
@@ -353,7 +303,7 @@ private fun CarouselItemScope.HeroCard(
             .clickable(onClick = onClick)
     ) {
         AsyncImage(
-            model = "https://image.tmdb.org/t/p/w780${anime.posterPath}",
+            model = anime.posterPath,
             contentDescription = anime.name,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -462,7 +412,7 @@ private fun RankedRail(items: List<AnimeDto>, onOpen: (AnimeDto) -> Unit, onHide
                         .offset(y = 28.dp)
                 )
                 AsyncImage(
-                    model = "https://image.tmdb.org/t/p/w342${anime.posterPath}",
+                    model = anime.posterPath,
                     contentDescription = anime.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
@@ -501,7 +451,7 @@ private fun LandscapeRail(items: List<AnimeDto>, onOpen: (AnimeDto) -> Unit, onH
         ) {
             NotInterestedMenu(menuOpen, onDismiss = { menuOpen = false }, onHide = { onHide(anime) })
             AsyncImage(
-                model = "https://image.tmdb.org/t/p/w780${anime.backdropPath}",
+                model = anime.backdropPath,
                 contentDescription = anime.name,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -546,7 +496,7 @@ private fun PosterRail(items: List<AnimeDto>, onOpen: (AnimeDto) -> Unit, onHide
             ) {
                 NotInterestedMenu(menuOpen, onDismiss = { menuOpen = false }, onHide = { onHide(anime) })
                 AsyncImage(
-                    model = "https://image.tmdb.org/t/p/w342${anime.posterPath}",
+                    model = anime.posterPath,
                     contentDescription = anime.name,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier

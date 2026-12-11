@@ -5,7 +5,6 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ivor.openstream.R
-import com.ivor.openstream.data.remote.TmdbApi
 import com.ivor.openstream.data.remote.model.AnimeDto
 import com.ivor.openstream.data.remote.model.PersonDto
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -24,7 +23,6 @@ sealed interface PersonUiState {
 
 @HiltViewModel
 class PersonViewModel @Inject constructor(
-    private val tmdbApi: TmdbApi,
     @ApplicationContext private val context: Context,
     savedStateHandle: SavedStateHandle
 ) : ViewModel() {
@@ -41,11 +39,9 @@ class PersonViewModel @Inject constructor(
     fun load() {
         viewModelScope.launch {
             _uiState.value = PersonUiState.Loading
-            _uiState.value = runCatching { tmdbApi.getPerson(personId) }
-                .fold(
-                    onSuccess = { person -> PersonUiState.Success(person, person.filmography()) },
-                    onFailure = { PersonUiState.Error(it.message ?: context.getString(R.string.details_could_not_load_person)) }
-                )
+            _uiState.value = PersonUiState.Error(
+                context.getString(R.string.details_could_not_load_person)
+            )
         }
     }
 }
@@ -54,12 +50,3 @@ class PersonViewModel @Inject constructor(
  * Everything they acted in or worked on, once per title, most popular first. Talk and news shows
  * are dropped: guest spots there crowd out the actual filmography.
  */
-private fun PersonDto.filmography(): List<AnimeDto> {
-    val credits = combinedCredits ?: return emptyList()
-    return (credits.cast + credits.crew)
-        .filter { it.posterPath != null && it.genreIds.orEmpty().none { genre -> genre in TALK_AND_NEWS } }
-        .distinctBy { "${it.mediaType}:${it.id}" }
-        .sortedByDescending { it.popularity ?: 0.0 }
-}
-
-private val TALK_AND_NEWS = setOf(10763, 10767)

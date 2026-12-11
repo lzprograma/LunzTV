@@ -2,7 +2,7 @@ package com.ivor.openstream.domain.model
 
 /** The curated lists shown on Home: everything by default, with dedicated anime rows. */
 enum class AnimeCatalog {
-    /** Movies and series trending on TMDB this week. */
+    /** Popular movies and series from Cinemeta's public feeds. */
     TRENDING,
 
     /** Series with new episodes airing this week. */

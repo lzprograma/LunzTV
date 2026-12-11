@@ -21,22 +21,15 @@ import kotlinx.coroutines.sync.withPermit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-/** TMDB artwork URLs, built the same way the screens build them so the cache entries match. */
+/** Accepts absolute Cinemeta artwork URLs and legacy relative TMDB paths. */
 object TmdbImages {
-    private const val BASE = "https://image.tmdb.org/t/p/"
+    private const val LEGACY_BASE = "https://image.tmdb.org/t/p/"
 
-    fun url(size: String, path: String?): String? = path?.takeIf { it.isNotBlank() }?.let { "$BASE$size$it" }
+    fun url(size: String, path: String?): String? = path?.takeIf { it.isNotBlank() }?.let {
+        if (it.startsWith("https://") || it.startsWith("http://")) it else "$LEGACY_BASE$size$it"
+    }
 }
 
-/**
- * Downloads artwork for rows the user hasn't scrolled to yet into Coil's disk cache, so it is
- * already there when they do.
- *
- * Built to stay out of the way: only on unmetered networks, never with Data Saver or battery saver
- * on or on low-memory phones, after the visible images have had a head start, a couple of images
- * at a time, nothing kept in memory, and each URL at most once per run. Anything already on disk
- * is skipped without a request. Failures are ignored; the screen loads the image normally later.
- */
 @Singleton
 class ArtworkPrefetcher @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -45,18 +38,15 @@ class ArtworkPrefetcher @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val permits = Semaphore(PARALLEL_DOWNLOADS)
 
-    /** URLs already handled this run, oldest first, bounded. */
     private val seen = object : LinkedHashMap<String, Unit>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Unit>?) = size > MAX_REMEMBERED
     }
 
-    /** Queues [urls] (nulls skipped) behind whatever is already queued. */
     fun prefetch(urls: List<String?>) {
         if (!allowedNow()) return
         val batch = urls.asSequence().filterNotNull().distinct().take(MAX_BATCH).toList()
         if (batch.isEmpty()) return
         scope.launch {
-            // Let the images on screen go first; they share the network and the decoder.
             delay(HEAD_START_MS)
             for (url in batch) {
                 if (!allowedNow()) return@launch
@@ -71,7 +61,6 @@ class ArtworkPrefetcher @Inject constructor(
             val loader = SingletonImageLoader.get(context)
             val onDisk = loader.diskCache?.openSnapshot(url)?.use { true } ?: false
             if (onDisk) return
-            // A 1x1 target keeps decoding nearly free; what matters is the file landing on disk.
             loader.execute(
                 ImageRequest.Builder(context)
                     .data(url)
