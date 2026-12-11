@@ -7,6 +7,7 @@ import com.ivor.openstream.data.cache.ForceRefreshInterceptor
 import com.ivor.openstream.data.cache.MetadataCacheHeadersInterceptor
 import com.ivor.openstream.data.cache.StaleIfErrorInterceptor
 import com.ivor.openstream.data.remote.TmdbApi
+import com.ivor.openstream.data.remote.TvMazeApi
 import com.ivor.openstream.data.remote.GithubApi
 import com.ivor.openstream.data.settings.AppDns
 import com.ivor.openstream.data.settings.AppSettingsStore
@@ -132,6 +133,26 @@ object NetworkModule {
     fun provideFreshTmdbApi(@Named("Tmdb") retrofit: Retrofit, okHttpClient: OkHttpClient): TmdbApi {
         val client = okHttpClient.newBuilder().addInterceptor(ForceRefreshInterceptor()).build()
         return retrofit.newBuilder().client(client).build().create(TmdbApi::class.java)
+    }
+
+
+    /** TVmaze is isolated from TMDB auth and has short timeouts so it cannot stall Home. */
+    @Provides
+    @Singleton
+    fun provideTvMazeApi(json: Json, dns: AppDns): TvMazeApi {
+        val contentType = "application/json".toMediaType()
+        val client = OkHttpClient.Builder()
+            .dns(dns)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(10, TimeUnit.SECONDS)
+            .callTimeout(12, TimeUnit.SECONDS)
+            .build()
+        return Retrofit.Builder()
+            .baseUrl("https://api.tvmaze.com/")
+            .client(client)
+            .addConverterFactory(json.asConverterFactory(contentType))
+            .build()
+            .create(TvMazeApi::class.java)
     }
 
     const val FRESH_TMDB = "TmdbFresh"
