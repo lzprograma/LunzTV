@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -89,7 +91,7 @@ fun LicenseGate(onActivate: (String) -> LicenseManager.Status) {
                 verticalArrangement = Arrangement.Center
             ) {
                 Surface(
-                    modifier = Modifier.height(68.dp),
+                    modifier = Modifier.size(68.dp),
                     shape = CircleShape,
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
@@ -167,7 +169,7 @@ fun LicenseGate(onActivate: (String) -> LicenseManager.Status) {
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Icon(Icons.Default.Lock, contentDescription = null)
-                    Spacer(Modifier.height(0.dp))
+                    Spacer(Modifier.width(8.dp))
                     Text(
                         text = "  Ativar licença",
                         fontWeight = FontWeight.SemiBold
