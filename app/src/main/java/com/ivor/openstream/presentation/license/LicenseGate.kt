@@ -76,8 +76,8 @@ fun LicenseGate(onActivate: (String) -> LicenseManager.Status) {
     ) {
         Card(
             modifier = Modifier
-                .fillMaxWidth()
                 .widthIn(max = 480.dp)
+                .fillMaxWidth()
                 .padding(horizontal = 24.dp, vertical = 20.dp),
             shape = RoundedCornerShape(30.dp),
             colors = CardDefaults.cardColors(
