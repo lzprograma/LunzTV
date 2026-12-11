@@ -171,7 +171,7 @@ fun LicenseGate(onActivate: (String) -> LicenseManager.Status) {
                     Icon(Icons.Default.Lock, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = "  Ativar licença",
+                        text = "Ativar licença",
                         fontWeight = FontWeight.SemiBold
                     )
                 }
@@ -189,7 +189,7 @@ fun LicenseGate(onActivate: (String) -> LicenseManager.Status) {
                                 tint = MaterialTheme.colorScheme.primary
                             )
                         }
-                        Spacer(Modifier.height(0.dp))
+                        Spacer(Modifier.width(8.dp))
                         Text(
                             text = statusMessage,
                             modifier = Modifier.padding(start = 8.dp),
