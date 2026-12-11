@@ -25,9 +25,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ivor.openstream.data.local.entity.DownloadEntity
 import com.ivor.openstream.domain.repository.SubtitleRepository
-import com.ivor.openstream.data.remote.TmdbApi
 import com.ivor.openstream.data.images.ArtworkPrefetcher
-import com.ivor.openstream.data.images.TmdbImages
 import com.ivor.openstream.data.playback.StreamDataGuard
 import com.ivor.openstream.data.remote.model.AnimeDetailsDto
 import com.ivor.openstream.data.remote.model.EpisodeDto
@@ -129,7 +127,6 @@ sealed interface ServersState {
 
 @HiltViewModel
 class PlayerViewModel @Inject constructor(
-    private val tmdbApi: TmdbApi,
     private val subtitleRepository: SubtitleRepository,
     private val animeRepository: AnimeRepository,
     private val streamingRepository: StreamingRepository,
@@ -662,7 +659,7 @@ class PlayerViewModel @Inject constructor(
                 }
                 _isLoadingEpisodes.value = true
                 var nextTarget: NextEpisodeTarget? = null
-                runCatching { tmdbApi.getSeasonDetails(tmdbId, seasonNumber) }
+                animeRepository.getSeasonDetails(tmdbId, seasonNumber)
                     .onSuccess { seasonDetails ->
                         _seasonEpisodes.value = seasonDetails.episodes
                         _currentEpisode.value = seasonDetails.episodes
@@ -830,15 +827,15 @@ class PlayerViewModel @Inject constructor(
 
     private suspend fun warmUpNext(target: NextEpisodeTarget, seasonNumber: Int, tmdbId: Int) {
         artworkPrefetcher.prefetch(
-            _nextEpisodes.value.take(UP_NEXT_PRELOAD_EPISODES).map { TmdbImages.url("w300", it.stillPath) }
+            _nextEpisodes.value.take(UP_NEXT_PRELOAD_EPISODES).map { it.stillPath }
         )
         if (target.season == seasonNumber) return
-        val first = runCatching { tmdbApi.getSeasonDetails(tmdbId, target.season) }
+        val first = animeRepository.getSeasonDetails(tmdbId, target.season)
             .getOrNull()?.episodes?.firstOrNull { it.episodeNumber == target.episode } ?: return
         // A newer episode load owns the card by now; this fill-in is for the one that asked.
         if (_nextEpisode.value !== target) return
         _nextEpisode.value = target.copy(title = first.name, stillPath = first.stillPath)
-        artworkPrefetcher.prefetch(listOf(TmdbImages.url("w300", first.stillPath)))
+        artworkPrefetcher.prefetch(listOf(first.stillPath))
     }
 
     /** The stream the user switched away from; restored if their pick refuses to play. */

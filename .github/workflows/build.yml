@@ -5,12 +5,13 @@ on:
   # is the only thing that posts an APK. main moves through the beta -> main
   # pull request and is what releases are cut from.
   push:
-    branches: [ main, beta ]
+    branches: [ main, beta, codex/license-security-and-modern-gate ]
   pull_request:
     branches:
       - main
       - beta
       - feature/lunztv-branding-licenses
+      - codex/license-security-and-modern-gate
   workflow_dispatch:
 
 # Least privilege by default: no job gets a token unless it asks for one below.

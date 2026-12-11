@@ -4,8 +4,8 @@ import androidx.annotation.StringRes
 import com.ivor.openstream.R
 
 /**
- * Genres offered on the Search page. TMDB numbers movie and TV genres differently, and some genres
- * exist on only one side (a null id skips that side).
+ * Genres offered on the Search page. Numeric IDs remain for local compatibility; the catalog adapter
+ * translates these choices to Cinemeta genre names.
  */
 enum class BrowseGenre(
     val label: String,
