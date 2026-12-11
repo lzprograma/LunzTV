@@ -9,6 +9,8 @@ import com.ivor.openstream.data.images.TmdbImages
 import com.ivor.openstream.data.local.entity.TitleRatingEntity
 import com.ivor.openstream.data.local.entity.WatchLaterEntity
 import com.ivor.openstream.data.remote.model.AnimeDto
+import com.ivor.openstream.data.remote.TmdbApi
+import com.ivor.openstream.data.remote.TmdbApiKeyStore
 import com.ivor.openstream.data.repository.HiddenTitlesRepository
 import com.ivor.openstream.data.repository.ProfileRepository
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -75,6 +77,8 @@ sealed interface HomeUiState {
     data class Error(val message: String) : HomeUiState
 }
 
+enum class ApiKeyValidationState { IDLE, VALIDATING, INVALID, NETWORK_ERROR }
+
 /** A taste match for the "Top matches for you" rail. */
 data class MatchUi(
     val item: AnimeDto,
@@ -95,6 +99,8 @@ class HomeViewModel @Inject constructor(
     private val watchLaterRepository: WatchLaterRepository,
     private val artworkPrefetcher: ArtworkPrefetcher,
     private val appSettingsStore: AppSettingsStore,
+    private val tmdbApi: TmdbApi,
+    private val tmdbApiKeyStore: TmdbApiKeyStore,
     @ApplicationContext private val context: Context
 ) : ViewModel() {
 
@@ -103,6 +109,34 @@ class HomeViewModel @Inject constructor(
     val uiState: StateFlow<HomeUiState> = combine(_uiState, hiddenTitlesRepository.hiddenKeys) { state, hidden ->
         if (state is HomeUiState.Success && hidden.isNotEmpty()) state.without(hidden) else state
     }.stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState.Loading)
+
+    val needsApiKey: StateFlow<Boolean> = tmdbApiKeyStore.needsApiKey
+
+    private val _apiKeyValidationState = MutableStateFlow(ApiKeyValidationState.IDLE)
+    val apiKeyValidationState: StateFlow<ApiKeyValidationState> = _apiKeyValidationState.asStateFlow()
+
+    fun submitTmdbApiKey(rawKey: String) {
+        val key = rawKey.trim()
+        if (key.isEmpty() || _apiKeyValidationState.value == ApiKeyValidationState.VALIDATING) return
+        viewModelScope.launch {
+            _apiKeyValidationState.value = ApiKeyValidationState.VALIDATING
+            try {
+                val response = tmdbApi.validateApiKey(key)
+                response.body()?.close()
+                if (response.isSuccessful) {
+                    tmdbApiKeyStore.saveKey(key)
+                    _apiKeyValidationState.value = ApiKeyValidationState.IDLE
+                    loadData(showLoading = true, forceRefresh = true)
+                } else {
+                    _apiKeyValidationState.value = ApiKeyValidationState.INVALID
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                _apiKeyValidationState.value = ApiKeyValidationState.NETWORK_ERROR
+            }
+        }
+    }
 
     val continueWatching: StateFlow<List<WatchProgress>> = watchProgressRepository.continueWatching()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

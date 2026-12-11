@@ -7,6 +7,7 @@ import com.ivor.openstream.data.cache.ForceRefreshInterceptor
 import com.ivor.openstream.data.cache.MetadataCacheHeadersInterceptor
 import com.ivor.openstream.data.cache.StaleIfErrorInterceptor
 import com.ivor.openstream.data.remote.TmdbApi
+import com.ivor.openstream.data.remote.TmdbApiKeyStore
 import com.ivor.openstream.data.remote.TvMazeApi
 import com.ivor.openstream.data.remote.GithubApi
 import com.ivor.openstream.data.settings.AppDns
@@ -59,7 +60,7 @@ object NetworkModule {
             }
             .build()
         val response = chain.proceed(original.newBuilder().url(url).build())
-        if (response.code == 401 && !hasExplicitKey) apiKeyStore.markRejected()
+        if (response.code in setOf(401, 403, 429) && !hasExplicitKey) apiKeyStore.markRejected()
         response
     }
 
@@ -97,7 +98,7 @@ object NetworkModule {
                 val requestUrl = chain.request().url
                 if (requestUrl.host == "api.themoviedb.org" &&
                     requestUrl.queryParameter("api_key") != null &&
-                    response.code == 401
+                    response.code in setOf(401, 403, 429)
                 ) {
                     apiKeyStore.markRejected()
                 }
