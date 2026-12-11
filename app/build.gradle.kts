@@ -44,10 +44,22 @@ android {
             .ifBlank { "DEMO_KEY" }
             .replace("\\", "\\\\")
             .replace("\"", "\\\"")
+        val tmdbApiBaseUrl = listOfNotNull(
+            localProperties.getProperty("TMDB_API_BASE_URL"),
+            providers.environmentVariable("TMDB_API_BASE_URL").orNull
+        )
+            .firstOrNull { it.isNotBlank() }
+            .orEmpty()
+            .ifBlank { "https://api.themoviedb.org/3/" }
+            .let { if (it.endsWith("/")) it else "$it/" }
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
         // A signed release is what testers and users install; with TMDB's shared demo key it
         // would hit the demo key's rate limit for everyone. Unsigned local release builds (a
         // contributor checking R8) still fall back to the demo key.
-        if (tmdbApiKey == "DEMO_KEY" && hasReleaseSigning &&
+        if (tmdbApiKey == "DEMO_KEY" &&
+            tmdbApiBaseUrl == "https://api.themoviedb.org/3/" &&
+            hasReleaseSigning &&
             gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
         ) {
             throw GradleException("TMDB_API_KEY is missing; refusing to sign a release with the demo key")
@@ -58,6 +70,7 @@ android {
             .replace("\"", "\\\"")
 
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+        buildConfigField("String", "TMDB_API_BASE_URL", "\"$tmdbApiBaseUrl\"")
         buildConfigField("String", "VIDKING_API_BASE_URL", "\"$vidkingApiBaseUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
