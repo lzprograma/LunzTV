@@ -4,14 +4,14 @@ This branch keeps the existing LunzTV application and its features while improvi
 
 ## Compatibility target
 
-- Minimum Android version: Android 6.0 (API 23).
+- Minimum Android version: Android 7.0 (API 24).
 - TV launcher: `CATEGORY_LEANBACK_LAUNCHER`.
 - Touchscreen is optional; D-pad and fake-touch hardware declarations are optional.
 - TV banner is declared on the application and the main activity.
 - TV mode detection recognizes devices that omit the usual Leanback/Television feature flags when they expose neither touchscreen nor fake-touch input.
 - ABI variants cover `armeabi-v7a`, `arm64-v8a`, `x86`, and `x86_64`; the universal APK packages the native libraries supplied by its dependencies.
 
-API 23 is the lowest safe baseline for the current dependency graph because Room 2.8.x raised its Android minimum from API 21 to API 23. Do not lower this value without replacing or downgrading that dependency and re-running the compatibility tests.
+API 24 is the lowest safe baseline for the current dependency graph: SmoothMotion UI declares API 24, while Room 2.8.x declares API 23. Do not lower this value without replacing or downgrading the dependency that requires API 24 and re-running the compatibility tests.
 
 ## Build
 
