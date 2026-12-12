@@ -25,8 +25,8 @@ android {
 
     defaultConfig {
         applicationId = "com.ivor.openstream"
-        // Room 2.8.x requires API 23; keep the lowest supported TV-box baseline there.
-        minSdk = 23
+        // SmoothMotion UI requires API 24; Room 2.8.x requires API 23.
+        minSdk = 24
         targetSdk = 36
         versionCode = 9
         versionName = "2.3.1-tvbox"
