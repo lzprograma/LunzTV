@@ -5,13 +5,18 @@ on:
   # is the only thing that posts an APK. main moves through the beta -> main
   # pull request and is what releases are cut from.
   push:
-    branches: [ main, beta, codex/license-security-and-modern-gate ]
+    branches:
+      - main
+      - beta
+      - codex/license-security-and-modern-gate
+      - tvbox/compatibility-android23-universal
   pull_request:
     branches:
       - main
       - beta
       - feature/lunztv-branding-licenses
       - codex/license-security-and-modern-gate
+      - tvbox/compatibility-android23-universal
   workflow_dispatch:
 
 # Least privilege by default: no job gets a token unless it asks for one below.
@@ -153,12 +158,29 @@ jobs:
         # Optional: without it the build falls back to TMDB's DEMO_KEY,
         # which is heavily rate-limited.
         TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
-      run: ./gradlew assembleDebug
+      run: ./gradlew testDebugUnitTest assembleDebug
+
+    - name: Verify universal APK, signature and TV manifest
+      shell: bash
+      run: |
+        set -euo pipefail
+        APK="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*universal*.apk' -print -quit)"
+        test -n "$APK"
+        test -s "$APK"
+        SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+        BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+        "$BUILD_TOOLS_DIR/aapt" dump badging "$APK" > "$RUNNER_TEMP/lunztv-tvbox-badging.txt"
+        "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK"
+        "$BUILD_TOOLS_DIR/zipalign" -c -v 4 "$APK"
+        grep -F "sdkVersion:'23'" "$RUNNER_TEMP/lunztv-tvbox-badging.txt"
+        grep -F "android.software.leanback" "$RUNNER_TEMP/lunztv-tvbox-badging.txt"
+        grep -F "android.hardware.touchscreen" "$RUNNER_TEMP/lunztv-tvbox-badging.txt"
+        echo "APK archive, alignment, signature and TV manifest checks passed."
 
     - name: Upload Debug APK (Universal)
       uses: actions/upload-artifact@v7
       with:
-        name: app-debug-universal
+        name: lunztv-tvbox-universal-debug
         path: app/build/outputs/apk/debug/*universal*.apk
         if-no-files-found: error
         retention-days: 14
