@@ -8,7 +8,7 @@ import android.provider.Settings
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 
-/** True on Android TV / Google TV devices driven by a remote rather than touch. */
+/** True only when Android explicitly identifies the device as a TV. */
 object TvDetect {
     fun isTv(context: Context): Boolean {
         val pm = context.packageManager
@@ -16,13 +16,7 @@ object TvDetect {
         if (pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)) return true
         val uiMode = (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)
             ?.currentModeType ?: Configuration.UI_MODE_TYPE_UNDEFINED
-        if (uiMode == Configuration.UI_MODE_TYPE_TELEVISION) return true
-
-        // A number of generic AOSP TV boxes omit both LEANBACK and TELEVISION feature flags.
-        // If neither real touch nor fake-touch input is exposed, prefer the D-pad-first TV shell.
-        val hasTouch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) ||
-            pm.hasSystemFeature(PackageManager.FEATURE_FAKETOUCH)
-        return !hasTouch
+        return uiMode == Configuration.UI_MODE_TYPE_TELEVISION
     }
 
     /** Honor the system animator scale: no focus zoom when the user disabled animation. */
