@@ -25,10 +25,11 @@ android {
 
     defaultConfig {
         applicationId = "com.ivor.openstream"
-        minSdk = 26
+        // Room 2.8.x requires API 23; keep the lowest supported TV-box baseline there.
+        minSdk = 23
         targetSdk = 36
-        versionCode = 8
-        versionName = "2.3"
+        versionCode = 9
+        versionName = "2.3.1-tvbox"
 
         val localProperties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
@@ -52,7 +53,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a")
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
             isUniversalApk = true
         }
     }
