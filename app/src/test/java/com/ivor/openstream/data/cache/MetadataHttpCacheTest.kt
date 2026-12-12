@@ -17,7 +17,7 @@ import org.junit.rules.TemporaryFolder
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/** The TMDB cache must answer offline and on errors, and never keep an error. */
+/** The metadata cache must answer offline and on errors, and never keep an error. */
 class MetadataHttpCacheTest {
     @get:Rule
     val folder = TemporaryFolder()
@@ -37,7 +37,7 @@ class MetadataHttpCacheTest {
         runCatching { server.shutdown() }
     }
 
-    /** Same interceptor order as NetworkModule, with every host treated as TMDB. */
+    /** Same interceptor order as NetworkModule, with every host treated as Cinemeta. */
     private fun client(vararg extra: Interceptor) = OkHttpClient.Builder()
         .cache(cache)
         .addInterceptor(StaleIfErrorInterceptor(appliesTo = { true }))
@@ -60,7 +60,7 @@ class MetadataHttpCacheTest {
     }
 
     @Test
-    fun refreshAsksTmdbAndStoresTheNewAnswer() {
+    fun refreshAsksCinemetaAndStoresTheNewAnswer() {
         server.enqueue(MockResponse().setBody("old"))
         server.enqueue(MockResponse().setBody("new"))
         client().get()
@@ -124,18 +124,18 @@ class MetadataHttpCacheTest {
 
     @Test
     fun lifetimesFollowHowOftenEachAnswerChanges() {
-        fun fresh(path: String) = MetadataCachePolicy.freshSeconds("https://api.themoviedb.org/3/$path".toHttpUrl())
         val hour = 3_600L
-        assertEquals(6 * hour, fresh("movie/550"))
-        assertEquals(6 * hour, fresh("tv/1399/season/2"))
-        assertEquals(3 * hour, fresh("tv/on_the_air"))
-        assertEquals(3 * hour, fresh("discover/movie?sort_by=popularity.desc"))
-        assertEquals(3 * hour, fresh("trending/all/week"))
-        assertEquals(hour, fresh("search/tv?query=x"))
-        assertEquals(7 * 24 * hour, fresh("search/keyword?query=x"))
-        assertEquals(7 * 24 * hour, fresh("movie/550/release_dates"))
-        assertEquals(7 * 24 * hour, fresh("tv/1399/content_ratings"))
-        assertEquals(30 * 24 * hour, fresh("tv/1399/external_ids"))
-        assertEquals(24 * hour, fresh("person/287"))
+        val catalog = MetadataCachePolicy.freshSeconds(
+            "https://cinemeta-catalogs.strem.io/top/catalog/movie/top.json".toHttpUrl()
+        )
+        val meta = MetadataCachePolicy.freshSeconds(
+            "https://v3-cinemeta.strem.io/meta/series/tt0944947.json".toHttpUrl()
+        )
+        val unknown = MetadataCachePolicy.freshSeconds(
+            "https://v3-cinemeta.strem.io/manifest.json".toHttpUrl()
+        )
+        assertEquals(3 * hour, catalog)
+        assertEquals(24 * hour, meta)
+        assertEquals(hour, unknown)
     }
 }

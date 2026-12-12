@@ -1,6 +1,6 @@
 package com.ivor.openstream.data.streaming.anime
 
-import com.ivor.openstream.data.remote.TmdbApi
+import com.ivor.openstream.domain.repository.AnimeRepository
 import com.ivor.openstream.data.streaming.BROWSER_USER_AGENT
 import com.ivor.openstream.domain.model.MediaIdentity
 import kotlinx.coroutines.CancellationException
@@ -39,20 +39,20 @@ data class AnimeEpisodeRef(
 )
 
 /**
- * Maps a TMDB title/season/episode to the AniList entry and episode anime sites use.
+ * Maps a title/season/episode to the AniList entry and episode anime sites use.
  *
- * TMDB keeps a show's seasons under one id while AniList gives every season its own entry, so:
- * ani.zip (keyless) finds the franchise's first entry from the TMDB id, AniList's GraphQL API
+ * Cinemeta provides IMDb identifiers while AniList gives every season its own entry, so:
+ * ani.zip (keyless) finds the franchise's first entry from the IMDb id, AniList's GraphQL API
  * (keyless) walks its sequels, and each candidate's ani.zip episode list is checked for the TVDB
  * season/episode, then for the TMDB air date. Titles ani.zip doesn't know (non-anime) map to null.
  *
- * Relies on undocumented behaviour of api.ani.zip (`themoviedb_id` lookups return the first
+ * Relies on undocumented behaviour of api.ani.zip (`imdb_id` lookups return the first
  * season only) and AniList's public rate limit (~30-90 requests a minute).
  */
 @Singleton
 class AnimeEpisodeMapper @Inject constructor(
     @Named("StreamingClient") private val client: OkHttpClient,
-    private val tmdbApi: TmdbApi,
+    private val animeRepository: AnimeRepository,
     private val json: Json
 ) {
     /**
@@ -79,7 +79,7 @@ class AnimeEpisodeMapper @Inject constructor(
 
     private suspend fun lookup(identity: MediaIdentity): AnimeEpisodeRef? {
         val isMovie = identity.tmdbType == "movie"
-        val rootId = rootAnilistId(identity.tmdbId, isMovie) ?: return null
+        val rootId = rootAnilistId(identity, isMovie) ?: return null
         val root = entry(rootId) ?: return null
         if (isMovie) return root.ref(1)
 
@@ -99,8 +99,8 @@ class AnimeEpisodeMapper @Inject constructor(
         }
 
         val airDate = runCatching {
-            tmdbApi.getSeasonDetails(identity.tmdbId, identity.season)
-                .episodes.firstOrNull { it.episodeNumber == identity.episode }?.airDate
+            animeRepository.getSeasonDetails(identity.tmdbId, identity.season)
+                .getOrNull()?.episodes?.firstOrNull { it.episodeNumber == identity.episode }?.airDate
         }.getOrNull()?.takeIf { it.length >= 10 }?.take(10)
         if (airDate != null) {
             chain.forEach { entry ->
@@ -116,16 +116,18 @@ class AnimeEpisodeMapper @Inject constructor(
         return null
     }
 
-    private fun rootAnilistId(tmdbId: Int, isMovie: Boolean): Int? {
-        val key = "${if (isMovie) "movie" else "tv"}:$tmdbId"
+    private fun rootAnilistId(identity: MediaIdentity, isMovie: Boolean): Int? {
+        val imdbId = identity.imdbId?.takeIf { it.startsWith("tt") }
+        val lookup = imdbId?.let { "imdb_id=$it" } ?: "themoviedb_id=${identity.tmdbId}"
+        val key = "${if (isMovie) "movie" else "tv"}:$lookup"
         roots[key]?.let { return it.ref?.anilistId }
-        val body = get("$ANIZIP/mappings?themoviedb_id=$tmdbId") ?: run {
+        val body = get("$ANIZIP/mappings?$lookup") ?: run {
             roots[key] = Optional(null)
             return null
         }
         val mappings = json.parseToJsonElement(body).jsonObject["mappings"]?.jsonObject
         val type = mappings?.get("type")?.jsonPrimitive?.contentOrNull
-        // TMDB movie and TV ids share numbers; the entry's type says which one ani.zip matched.
+        // Movie and series IDs may overlap; the returned type disambiguates them.
         val id = mappings?.get("anilist_id")?.jsonPrimitive?.intOrNull
             ?.takeIf { (type == "MOVIE") == isMovie }
         roots[key] = Optional(id?.let { AnimeEpisodeRef(it, null, 1, emptyList()) })

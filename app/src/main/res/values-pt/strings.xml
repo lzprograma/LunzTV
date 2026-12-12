@@ -968,4 +968,9 @@
     <string name="st_cat_library">Perfis e biblioteca</string>
     <string name="st_cat_about">Ajuda e informações</string>
     <string name="st_group_gestures">Gestos</string>
+    <string name="doomsday_banner_title">VINGADORES: DOUTOR DESTINO</string>
+    <string name="doomsday_banner_release">ESTREIA A 16 DE DEZEMBRO</string>
+    <string name="doomsday_countdown">%1$d dias · %2$02d:%3$02d:%4$02d</string>
+    <string name="doomsday_now_showing">ESTREIA HOJE</string>
+    <string name="doomsday_poster_description">Cartaz de Vingadores: Doutor Destino</string>
 </resources>

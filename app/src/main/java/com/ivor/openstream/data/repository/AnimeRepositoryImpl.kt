@@ -1,213 +1,122 @@
 package com.ivor.openstream.data.repository
 
 import android.content.SharedPreferences
-import android.content.res.Resources
-import com.ivor.openstream.data.remote.TmdbApi
-import com.ivor.openstream.data.remote.model.AnimeDetailsDto
-import com.ivor.openstream.data.remote.model.AnimeDto
-import com.ivor.openstream.data.remote.model.SeasonDetailsDto
+import android.net.Uri
+import com.ivor.openstream.data.remote.CinemetaApi
+import com.ivor.openstream.data.remote.model.*
 import com.ivor.openstream.data.settings.AppSettingsStore
+import com.ivor.openstream.data.streaming.IdMappingService
 import com.ivor.openstream.domain.repository.AnimeRepository
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import com.ivor.openstream.domain.model.AnimeCatalog
 import com.ivor.openstream.domain.model.BrowseGenre
 import com.ivor.openstream.domain.model.StreamingService
-import com.ivor.openstream.di.NetworkModule
-import kotlinx.coroutines.awaitAll
-import java.util.Locale
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.time.LocalDate
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Named
+import com.ivor.openstream.di.NetworkModule
 
+/**
+ * IMDb-backed Cinemeta adapter. Cinemeta supplies catalog and metadata without credentials.
+ * Where Cinemeta provides a Movie Database ID we retain it for local progress/list compatibility;
+ * otherwise we use the numeric IMDb suffix and persist the IMDb lookup.
+ */
 class AnimeRepositoryImpl @Inject constructor(
-    private val api: TmdbApi,
-    /** Checks with TMDB before answering; for pull to refresh. */
-    @Named(NetworkModule.FRESH_TMDB) private val freshApi: TmdbApi,
+    private val api: CinemetaApi,
+    @Named(NetworkModule.FRESH_CINEMETA) private val freshApi: CinemetaApi,
     private val sharedPreferences: SharedPreferences,
     private val json: Json,
     private val kids: KidsContentFilter,
-    private val appSettings: AppSettingsStore
+    private val appSettings: AppSettingsStore,
+    private val idMappingService: IdMappingService
 ) : AnimeRepository {
 
-    private val HISTORY_KEY = "watch_history_list"
-
-    /** Home's lists as last built, filtered for the profile; the HTTP cache keeps the raw answers on disk. */
+    private val historyKey = "watch_history_list"
     private val catalogCache = ConcurrentHashMap<String, CachedCatalog>()
 
-    override suspend fun getPopularAnime(page: Int): Result<List<AnimeDto>> = runCatching {
-        api.getPopularAnime(page = page).results
-    }
+    override suspend fun getPopularAnime(page: Int): Result<List<AnimeDto>> =
+        runCatching { loadCatalog("series", "top", page).map { it.toAnimeDto("tv") } }
 
-    override suspend fun getTrendingAnime(timeWindow: String, page: Int): Result<List<AnimeDto>> = runCatching {
-        api.getTrendingAnime(timeWindow, page).results
-    }
+    override suspend fun getTrendingAnime(timeWindow: String, page: Int): Result<List<AnimeDto>> =
+        runCatching {
+            val movies = loadCatalog("movie", "top", page).map { it.toAnimeDto("movie") }
+            val series = loadCatalog("series", "top", page).map { it.toAnimeDto("tv") }
+            (movies + series).sortedByDescending { it.popularity ?: 0.0 }
+        }
 
-    override suspend fun getTopRatedAnime(page: Int): Result<List<AnimeDto>> = runCatching {
-        api.getTopRatedAnime(page).results
-    }
+    override suspend fun getTopRatedAnime(page: Int): Result<List<AnimeDto>> =
+        runCatching { loadCatalog("series", "imdbRating", page).map { it.toAnimeDto("tv") } }
 
-    override suspend fun getAiringTodayAnime(page: Int): Result<List<AnimeDto>> = runCatching {
-        api.getAiringTodayAnime(page).results
-    }
+    override suspend fun getAiringTodayAnime(page: Int): Result<List<AnimeDto>> =
+        runCatching {
+            loadCatalog("series", "year", page, genre = LocalDate.now().year.toString())
+                .map { it.toAnimeDto("tv") }
+                .sortedByDescending { it.date }
+        }
 
     override suspend fun getCatalog(catalog: AnimeCatalog, forceRefresh: Boolean): Result<List<AnimeDto>> {
-        // Kids profiles get their own filtered copy of each list.
-        val key = catalogKey(catalog)
+        val key = (if (kids.isActive) "kids_" else "") + catalog.name
         val cached = catalogCache[key]
         val age = cached?.let { System.currentTimeMillis() - it.savedAt }
         if (!forceRefresh && age != null && age in 0L until CATALOG_TTL_MS) return Result.success(cached.items)
-        return fetchCatalog(catalog, if (forceRefresh) freshApi else api)
-            .onSuccess { items ->
-                catalogCache[key] = CachedCatalog(System.currentTimeMillis(), items)
-                // Lists used to be kept here; the HTTP cache holds them now.
-                if (sharedPreferences.contains(key)) sharedPreferences.edit().remove(key).apply()
+
+        return runCatching {
+            val items = when (catalog) {
+                AnimeCatalog.TRENDING -> (
+                    loadCatalog("movie", "top", fresh = forceRefresh).map { it.toAnimeDto("movie") } +
+                        loadCatalog("series", "top", fresh = forceRefresh).map { it.toAnimeDto("tv") }
+                    ).sortedByDescending { it.popularity ?: 0.0 }
+                AnimeCatalog.NEW_EPISODES -> loadCatalog(
+                    "series", "year", genre = LocalDate.now().year.toString(), fresh = forceRefresh
+                ).map { it.toAnimeDto("tv") }.sortedByDescending { it.date }
+                AnimeCatalog.POPULAR_MOVIES -> loadCatalog("movie", "top", fresh = forceRefresh).map { it.toAnimeDto("movie") }
+                AnimeCatalog.POPULAR_SERIES -> loadCatalog("series", "top", fresh = forceRefresh).map { it.toAnimeDto("tv") }
+                AnimeCatalog.TOP_RATED_MOVIES -> loadCatalog("movie", "imdbRating", fresh = forceRefresh).map { it.toAnimeDto("movie") }
+                AnimeCatalog.TRENDING_ANIME,
+                AnimeCatalog.RECENT_ANIME_EPISODES -> loadCatalog("series", "top", genre = "Animation", fresh = forceRefresh)
+                    .map { it.toAnimeDto("tv") }
+                AnimeCatalog.ANIME_MOVIES -> loadCatalog("movie", "top", genre = "Animation", fresh = forceRefresh)
+                    .map { it.toAnimeDto("movie") }
             }
-            // Offline with nothing in the HTTP cache either: an older list beats an empty Home.
-            .recoverCatching { error -> (cached ?: readLegacyCatalog(key))?.items ?: throw error }
-    }
-
-    /** A list saved by an older version, until the first successful load replaces it. */
-    private fun readLegacyCatalog(key: String): CachedCatalog? = runCatching {
-        sharedPreferences.getString(key, null)?.let { json.decodeFromString<CachedCatalog>(it) }
-    }.getOrNull()
-
-    override fun clearCachedCatalogs() = catalogCache.clear()
-
-    private fun catalogKey(catalog: AnimeCatalog) =
-        if (kids.isActive) "catalog_cache_kids_${catalog.name}" else "catalog_cache_${catalog.name}"
-
-    private suspend fun fetchCatalog(catalog: AnimeCatalog, api: TmdbApi): Result<List<AnimeDto>> = runCatching {
-        val anime = mapOf(
-            "with_genres" to "$ANIMATION_GENRE",
-            "with_original_language" to "ja",
-            "include_adult" to "false"
-        )
-        val movieKids = kids.movieDiscoverParams()
-        val tvKids = kids.tvDiscoverParams()
-        val results = when (catalog) {
-            AnimeCatalog.TRENDING -> api.getTrendingAll("week").results
-                // The mixed feed also lists people.
-                .filter { it.mediaType == "movie" || it.mediaType == "tv" }
-            AnimeCatalog.NEW_EPISODES -> api.getOnTheAir().results
-            AnimeCatalog.POPULAR_MOVIES -> api.discoverMovieWith(
-                mapOf("sort_by" to "popularity.desc", "vote_count.gte" to "300", "include_adult" to "false") + movieKids
-            ).results.map { it.copy(mediaType = "movie") }
-            AnimeCatalog.POPULAR_SERIES -> api.discoverTvWith(
-                mapOf("sort_by" to "popularity.desc", "vote_count.gte" to "200", "include_adult" to "false") + tvKids
-            ).results.map { it.copy(mediaType = "tv") }
-            AnimeCatalog.TOP_RATED_MOVIES -> api.discoverMovieWith(
-                mapOf("sort_by" to "vote_average.desc", "vote_count.gte" to "3000", "include_adult" to "false") + movieKids
-            ).results.map { it.copy(mediaType = "movie") }
-            AnimeCatalog.TRENDING_ANIME -> coroutineScope {
-                // TMDB's trending feed cannot be filtered server-side, so read a few pages and keep anime.
-                (1..3).map { page -> async { api.getTrendingAnime("week", page).results } }
-                    .awaitAll()
-                    .flatten()
-                    .filter { it.originalLanguage == "ja" && it.genreIds.orEmpty().contains(ANIMATION_GENRE) }
-            }.ifEmpty { api.discoverTvWith(anime + ("sort_by" to "popularity.desc") + tvKids).results }
-            AnimeCatalog.RECENT_ANIME_EPISODES -> {
-                // Discover's air_date range matches any episode airing in it, so this is the
-                // anime counterpart of "New episodes this week". Anime pages hold a lot of
-                // long-dormant shows with a stray special; vote_count keeps the row to real ones.
-                val today = java.time.LocalDate.now()
-                api.discoverTvWith(
-                    anime + mapOf(
-                        "air_date.gte" to today.minusDays(RECENT_EPISODE_DAYS).toString(),
-                        "air_date.lte" to today.toString(),
-                        "sort_by" to "popularity.desc",
-                        "vote_count.gte" to "10"
-                    ) + tvKids
-                ).results.map { it.copy(mediaType = "tv") }
+            kids.filter(items.filter { it.posterPath != null }.distinctBy { it.id to it.mediaType })
+        }.onSuccess { items ->
+            catalogCache[key] = CachedCatalog(System.currentTimeMillis(), items)
+            if (sharedPreferences.contains("catalog_cache_$key")) {
+                sharedPreferences.edit().remove("catalog_cache_$key").apply()
             }
-            AnimeCatalog.ANIME_MOVIES -> api.discoverMovieWith(
-                anime + mapOf("sort_by" to "popularity.desc", "vote_count.gte" to "100") + movieKids
-            ).results.map { it.copy(mediaType = "movie") }
+        }.recoverCatching { error ->
+            (cached ?: readLegacyCatalog("catalog_cache_$key"))?.items ?: throw error
         }
-        val moviesPreFiltered = catalog == AnimeCatalog.POPULAR_MOVIES || catalog == AnimeCatalog.TOP_RATED_MOVIES ||
-            catalog == AnimeCatalog.ANIME_MOVIES
-        kids.filter(
-            results.filter { it.posterPath != null }.distinctBy { "${it.mediaType}:${it.id}" },
-            moviesPreFiltered = moviesPreFiltered
-        )
     }
 
-    override suspend fun getServiceCatalog(service: StreamingService, forceRefresh: Boolean): Result<List<AnimeDto>> {
-        val region = watchRegion()
-        val key = (if (kids.isActive) "service_kids_" else "service_") + "${service.name}_$region"
-        val cached = catalogCache[key]
-        if (!forceRefresh && cached != null && System.currentTimeMillis() - cached.savedAt in 0L until CATALOG_TTL_MS) {
-            return Result.success(cached.items)
-        }
-        return fetchServiceCatalog(service, region, if (forceRefresh) freshApi else api)
-            .onSuccess { items -> catalogCache[key] = CachedCatalog(System.currentTimeMillis(), items) }
-            .recoverCatching { error -> cached?.items ?: throw error }
-    }
-
-    private suspend fun fetchServiceCatalog(
+    /**
+     * Cinemeta has no streaming-provider availability endpoint. Return no results rather than
+     * pretending that a title is included with a subscription when that cannot be verified.
+     */
+    override suspend fun getServiceCatalog(
         service: StreamingService,
-        region: String,
-        api: TmdbApi
-    ): Result<List<AnimeDto>> = runCatching {
-        coroutineScope {
-            val common = mapOf(
-                "sort_by" to "popularity.desc",
-                "include_adult" to "false",
-                "watch_region" to region,
-                // Pipe means "any of": the service's ids for every region.
-                "with_watch_providers" to service.providerIds.joinToString("|"),
-                // Included with the subscription, not rented or bought through the service.
-                "with_watch_monetization_types" to "flatrate"
-            )
-            val movies = async {
-                api.discoverMovieWith(common + ("vote_count.gte" to "50") + kids.movieDiscoverParams())
-                    .results.map { it.copy(mediaType = "movie") }
-            }
-            val series = async {
-                api.discoverTvWith(common + ("vote_count.gte" to "30") + kids.tvDiscoverParams())
-                    .results.map { it.copy(mediaType = "tv") }
-            }
-            val combined = (movies.await() + series.await())
-                .filter { it.posterPath != null }
-                // Home's rows key their cards by TMDB id, which a movie and a show can share.
-                .distinctBy { it.id }
-                .sortedByDescending { it.popularity ?: 0.0 }
-                .take(SERVICE_ROW_SIZE)
-            kids.filter(combined, moviesPreFiltered = true)
-        }
+        forceRefresh: Boolean
+    ): Result<List<AnimeDto>> = Result.success(emptyList())
+
+    override fun clearCachedCatalogs() {
+        catalogCache.clear()
     }
 
-    /** The device's country, not the app language's, for TMDB's `watch_region`; US when there is none. */
-    private fun watchRegion(): String =
-        Resources.getSystem().configuration.locales.get(0)?.country
-            ?.takeIf { it.length == 2 && it.all(Char::isLetter) }
-            ?.uppercase(Locale.ROOT)
-            ?: DEFAULT_WATCH_REGION
-
-    override suspend fun discoverByGenre(genre: BrowseGenre, page: Int): Result<List<AnimeDto>> = runCatching {
-        coroutineScope {
-            val common = mapOf("sort_by" to "popularity.desc", "include_adult" to "false", "page" to "$page") +
-                if (genre.isAnime) mapOf("with_original_language" to "ja") else emptyMap()
-            val movies = genre.movieGenreId?.let { id ->
-                async {
-                    api.discoverMovieWith(common + mapOf("with_genres" to "$id", "vote_count.gte" to "50") + kids.movieDiscoverParams())
-                        .results.map { it.copy(mediaType = "movie") }
-                }
+    override suspend fun discoverByGenre(genre: BrowseGenre, page: Int): Result<List<AnimeDto>> =
+        runCatching {
+            val genreName = when (genre) {
+                BrowseGenre.SCI_FI -> "Sci-Fi"
+                BrowseGenre.ANIME, BrowseGenre.ANIMATION -> "Animation"
+                else -> genre.label
             }
-            val series = genre.tvGenreId?.let { id ->
-                async {
-                    api.discoverTvWith(common + mapOf("with_genres" to "$id", "vote_count.gte" to "30") + kids.tvDiscoverParams())
-                        .results.map { it.copy(mediaType = "tv") }
-                }
-            }
-            val combined = (movies?.await().orEmpty() + series?.await().orEmpty())
-                .filter { it.posterPath != null }
-                .sortedByDescending { it.popularity ?: 0.0 }
-            kids.filter(combined, moviesPreFiltered = true)
+            val movieItems = loadCatalog("movie", "top", page, genre = genreName)
+                .map { it.toAnimeDto("movie") }
+            val seriesItems = loadCatalog("series", "top", page, genre = genreName)
+                .map { it.toAnimeDto("tv") }
+            kids.filter((movieItems + seriesItems).sortedByDescending { it.popularity ?: 0.0 })
         }
-    }
 
     override suspend fun searchAnime(
         query: String,
@@ -216,84 +125,253 @@ class AnimeRepositoryImpl @Inject constructor(
         sortBy: String
     ): Result<List<AnimeDto>> = runCatching {
         require(query.isNotBlank()) { "Search query cannot be blank" }
-
-        val (tvShows, movies) = coroutineScope {
-            when (mediaType) {
-                "tv" -> api.searchTv(query.trim(), page).results to emptyList()
-                "movie" -> emptyList<AnimeDto>() to api.searchMovie(query.trim(), page).results
-                else -> {
-                    val tvRequest = async { api.searchTv(query.trim(), page).results }
-                    val movieRequest = async { api.searchMovie(query.trim(), page).results }
-                    tvRequest.await() to movieRequest.await()
-                }
+        val types = when (mediaType) {
+            "tv", "series" -> listOf("series")
+            "movie" -> listOf("movie")
+            else -> listOf("movie", "series")
+        }
+        val results = types.flatMap { type ->
+            loadCatalog(type, "top", page, search = query.trim()).map {
+                it.toAnimeDto(if (type == "movie") "movie" else "tv")
             }
         }
+        val sorted = when (sortBy) {
+            "vote_average.desc", "rating.desc" -> results.sortedByDescending { it.voteAverage ?: 0.0 }
+            "release_date.desc", "first_air_date.desc" -> results.sortedByDescending { it.date }
+            else -> results.sortedByDescending { it.popularity ?: 0.0 }
+        }
+        kids.filter(sorted)
+    }
 
-        kids.filter(
-            AnimeSearchResults.prepare(
-                tvShows = tvShows,
-                movies = movies,
-                sortBy = sortBy,
-                query = query
-            )
+    override suspend fun getAnimeDetails(id: Int): Result<AnimeDetailsDto> =
+        getMediaDetails(id, "tv")
+
+    override suspend fun getMovieDetails(id: Int): Result<AnimeDetailsDto> =
+        getMediaDetails(id, "movie")
+
+    override suspend fun getMediaDetails(
+        id: Int,
+        mediaType: String,
+        fresh: Boolean
+    ): Result<AnimeDetailsDto> = runCatching {
+        val type = if (mediaType == "movie") "movie" else "series"
+        val imdbId = idMappingService.resolveImdbId(id, type) ?: imdbIdFromLocalId(id)
+        val client = if (fresh) freshApi else api
+        val meta = client.meta(type, imdbId).meta
+            ?: error("Cinemeta não encontrou os detalhes de $imdbId")
+        idMappingService.remember(type, id, meta.imdbId?.takeIf { it.startsWith("tt") } ?: meta.id)
+        meta.toDetails(type, id)
+    }
+
+    override suspend fun getSeasonDetails(
+        animeId: Int,
+        seasonNumber: Int,
+        fresh: Boolean
+    ): Result<SeasonDetailsDto> = runCatching {
+        val imdbId = idMappingService.resolveImdbId(animeId, "series") ?: imdbIdFromLocalId(animeId)
+        val client = if (fresh) freshApi else api
+        val meta = client.meta("series", imdbId).meta
+            ?: error("Série não encontrada no Cinemeta")
+        idMappingService.remember("series", animeId, meta.imdbId?.takeIf { it.startsWith("tt") } ?: meta.id)
+        val episodes = meta.videos.filter { (it.season ?: 1) == seasonNumber }
+            .sortedBy { it.episode ?: Int.MAX_VALUE }
+            .mapIndexed { index, video -> video.toEpisode(animeId, seasonNumber, index + 1) }
+        SeasonDetailsDto(
+            _id = "$imdbId:$seasonNumber",
+            airDate = episodes.firstOrNull()?.airDate,
+            episodes = episodes,
+            name = "Season $seasonNumber",
+            overview = "",
+            id = animeId,
+            posterPath = meta.poster,
+            seasonNumber = seasonNumber
         )
     }
 
-    override suspend fun getAnimeDetails(id: Int): Result<AnimeDetailsDto> = runCatching {
-        api.getAnimeDetails(id = id)
-    }
-
-    override suspend fun getMovieDetails(id: Int): Result<AnimeDetailsDto> = runCatching {
-        api.getMovieDetails(id = id)
-    }
-
-    override suspend fun getMediaDetails(id: Int, mediaType: String, fresh: Boolean): Result<AnimeDetailsDto> = runCatching {
-        val api = if (fresh) freshApi else api
-        // Everything the title page shows, in one request (and one cache entry the screens share).
-        if (mediaType == "movie") {
-            api.getMovieDetails(id = id, appendToResponse = "videos,credits,recommendations")
-        } else {
-            api.getAnimeDetails(id = id, appendToResponse = "videos,aggregate_credits,recommendations")
-        }
-    }
-
-    override suspend fun getSeasonDetails(animeId: Int, seasonNumber: Int, fresh: Boolean): Result<SeasonDetailsDto> = runCatching {
-        (if (fresh) freshApi else api).getSeasonDetails(id = animeId, seasonNumber = seasonNumber)
-    }
-
     override suspend fun addToWatchHistory(anime: AnimeDto) {
-        // "Pause watch history" covers everything that records a title, so it is checked here
-        // rather than at each caller (Details, the player).
         if (appSettings.current.pauseWatchHistory) return
         val history = getWatchHistory().toMutableList()
         history.removeIf { it.id == anime.id }
         history.add(0, anime)
         if (history.size > 50) history.removeAt(history.lastIndex)
-        
-        sharedPreferences.edit().putString(HISTORY_KEY, json.encodeToString(history)).apply()
+        sharedPreferences.edit().putString(historyKey, json.encodeToString(history)).apply()
     }
 
     override suspend fun getWatchHistory(): List<AnimeDto> {
-        val jsonString = sharedPreferences.getString(HISTORY_KEY, null) ?: return emptyList()
-        return try {
-            json.decodeFromString(jsonString)
-        } catch (e: Exception) {
-            emptyList()
-        }
+        val value = sharedPreferences.getString(historyKey, null) ?: return emptyList()
+        return runCatching { json.decodeFromString<List<AnimeDto>>(value) }.getOrDefault(emptyList())
     }
 
     override suspend fun clearWatchHistory() {
-        sharedPreferences.edit().remove(HISTORY_KEY).apply()
+        sharedPreferences.edit().remove(historyKey).apply()
     }
+
+    private suspend fun loadCatalog(
+        type: String,
+        catalog: String,
+        page: Int = 1,
+        search: String? = null,
+        genre: String? = null,
+        fresh: Boolean = false
+    ): List<CinemetaMetaDto> {
+        val extras = buildList {
+            search?.takeIf { it.isNotBlank() }?.let { add("search=${Uri.encode(it)}") }
+            genre?.takeIf { it.isNotBlank() }?.let { add("genre=${Uri.encode(it)}") }
+            if (page > 1) add("skip=${(page - 1) * PAGE_SIZE}")
+        }
+        val suffix = if (extras.isEmpty()) "" else "/" + extras.joinToString("/")
+        val client = if (fresh) freshApi else api
+        val metas = client.catalog("$BASE_URL/catalog/$type/$catalog$suffix.json").metas
+        metas.forEach { item ->
+            val imdbId = item.imdbId?.takeIf { it.startsWith("tt") } ?: item.id
+            val localId = item.movieDbId ?: localIdFromImdbId(imdbId)
+            idMappingService.remember(type, localId, imdbId)
+        }
+        return metas
+    }
+
+    private fun readLegacyCatalog(key: String): CachedCatalog? = runCatching {
+        sharedPreferences.getString(key, null)?.let { json.decodeFromString<CachedCatalog>(it) }
+    }.getOrNull()
 
     @kotlinx.serialization.Serializable
     private data class CachedCatalog(val savedAt: Long, val items: List<AnimeDto>)
 
     private companion object {
-        const val ANIMATION_GENRE = 16
+        const val BASE_URL = "https://v3-cinemeta.strem.io"
+        const val PAGE_SIZE = 100
         const val CATALOG_TTL_MS = 3 * 60 * 60 * 1000L
-        const val SERVICE_ROW_SIZE = 20
-        const val RECENT_EPISODE_DAYS = 7L
-        const val DEFAULT_WATCH_REGION = "US"
     }
+}
+
+private fun imdbIdFromLocalId(id: Int): String = "tt" + id.toString().padStart(7, '0')
+
+private fun localIdFromImdbId(id: String): Int =
+    id.removePrefix("tt").toIntOrNull() ?: id.hashCode().let { if (it == Int.MIN_VALUE) 0 else kotlin.math.abs(it) }
+
+private fun dateFromMeta(released: String?, year: String?, releaseInfo: String?): String {
+    val raw = released?.take(10)?.takeIf { it.length >= 4 }
+        ?: year?.take(4)
+        ?: releaseInfo?.take(4)
+        ?: return ""
+    return if (raw.length == 4) "$raw-01-01" else raw
+}
+
+private fun parseRuntime(value: String?): Int? =
+    Regex("(\\d+)").find(value.orEmpty())?.value?.toIntOrNull()
+
+private val GENRE_IDS = mapOf(
+    "Action" to 28, "Adventure" to 12, "Animation" to 16, "Comedy" to 35,
+    "Crime" to 80, "Documentary" to 99, "Drama" to 18, "Family" to 10751,
+    "Fantasy" to 14, "History" to 36, "Horror" to 27, "Music" to 10402,
+    "Mystery" to 9648, "Romance" to 10749, "Sci-Fi" to 878, "Sport" to SPORTS_GENRE_ID,
+    "Thriller" to 53, "War" to 10752, "Western" to 37
+).filterValues { it > 0 }
+
+private const val SPORTS_GENRE_ID = 0
+
+private fun CinemetaMetaDto.toAnimeDto(mediaType: String): AnimeDto {
+    val genres = (genres.ifEmpty { genre }).mapNotNull { GENRE_IDS[it] }
+    val rating = imdbRating?.toDoubleOrNull()
+    return AnimeDto(
+        id = movieDbId ?: localIdFromImdbId(id),
+        imdbId = imdbId?.takeIf { it.startsWith("tt") } ?: id,
+        tvName = name.takeIf { mediaType == "tv" },
+        movieTitle = name.takeIf { mediaType == "movie" },
+        overview = description ?: overview,
+        posterPath = poster,
+        backdropPath = background,
+        firstAirDate = dateFromMeta(released, year, releaseInfo).takeIf { mediaType == "tv" },
+        releaseDate = dateFromMeta(released, year, releaseInfo).takeIf { mediaType == "movie" },
+        voteAverage = rating,
+        genreIds = genres,
+        mediaType = mediaType,
+        originalLanguage = null,
+        popularity = popularity ?: popularities["moviedb"] ?: popularities["stremio"],
+        adult = false
+    )
+}
+
+private fun CinemetaMetaDto.toDetails(type: String, localId: Int): AnimeDetailsDto {
+    val mediaType = if (type == "movie") "movie" else "tv"
+    val canonicalImdbId = imdbId?.takeIf { it.startsWith("tt") } ?: id
+    val idValue = localId
+    val date = dateFromMeta(released, year, releaseInfo)
+    val episodes = videos.sortedWith(compareBy<CinemetaVideoDto> { it.season ?: 1 }.thenBy { it.episode ?: 0 })
+    val seasons = if (mediaType == "tv") episodes.groupBy { it.season ?: 1 }.map { (season, items) ->
+        SeasonDto(
+            id = "$id:$season".hashCode(),
+            name = "Season $season",
+            overview = "",
+            posterPath = poster,
+            seasonNumber = season,
+            episodeCount = items.size,
+            airDate = items.firstOrNull()?.let { dateFromMeta(it.released ?: it.firstAired, null, null) }
+        )
+    }.sortedBy { it.seasonNumber } else emptyList()
+    val futureEpisode = episodes.firstOrNull {
+        val releaseDate = dateFromMeta(it.released ?: it.firstAired, null, null)
+        releaseDate.isNotBlank() && runCatching { LocalDate.parse(releaseDate).isAfter(LocalDate.now()) }.getOrDefault(false)
+    }
+    val lastEpisode = episodes.lastOrNull {
+        val releaseDate = dateFromMeta(it.released ?: it.firstAired, null, null)
+        releaseDate.isNotBlank() && runCatching { !LocalDate.parse(releaseDate).isAfter(LocalDate.now()) }.getOrDefault(false)
+    }
+    val trailerIds = (trailerStreams.mapNotNull { it.ytId } + trailers.mapNotNull { it.source }).distinct()
+    return AnimeDetailsDto(
+        id = idValue,
+        imdbId = canonicalImdbId,
+        tvName = name.takeIf { mediaType == "tv" },
+        movieTitle = name.takeIf { mediaType == "movie" },
+        overview = description ?: overview ?: "",
+        posterPath = poster,
+        backdropPath = background,
+        firstAirDate = date.takeIf { mediaType == "tv" },
+        releaseDate = date.takeIf { mediaType == "movie" },
+        voteAverage = imdbRating?.toDoubleOrNull() ?: 0.0,
+        numberOfSeasons = seasons.size.takeIf { mediaType == "tv" },
+        numberOfEpisodes = episodes.size.takeIf { mediaType == "tv" },
+        seasons = seasons,
+        runtime = parseRuntime(runtime).takeIf { mediaType == "movie" },
+        status = if (mediaType == "tv") if (futureEpisode != null) "Returning Series" else "Ended" else null,
+        genres = (genres.ifEmpty { genre }).map { GenreDto(GENRE_IDS[it] ?: 0, it) },
+        videos = VideoResponseDto(trailerIds.mapIndexed { index, key ->
+            VideoDto(id = "$id-trailer-$index", key = key, name = name, site = "YouTube", type = "Trailer")
+        }),
+        originalName = name.takeIf { mediaType == "tv" },
+        originalTitle = name.takeIf { mediaType == "movie" },
+        episodeRunTime = parseRuntime(runtime)?.let(::listOf),
+        nextEpisodeToAir = futureEpisode?.toAiringEpisode(),
+        lastEpisodeToAir = lastEpisode?.toAiringEpisode(),
+        credits = CreditsDto(cast.mapIndexed { index, person ->
+            CastDto(id = person.hashCode(), name = person)
+        }),
+        aggregateCredits = CreditsDto(cast.mapIndexed { index, person ->
+            CastDto(id = person.hashCode(), name = person)
+        })
+    )
+}
+
+private fun CinemetaVideoDto.toAiringEpisode(): AiringEpisodeDto = AiringEpisodeDto(
+    airDate = dateFromMeta(released ?: firstAired, null, null),
+    episodeNumber = episode ?: 0,
+    seasonNumber = season ?: 1,
+    name = name ?: title
+)
+
+private fun CinemetaVideoDto.toEpisode(showId: Int, seasonNumber: Int, fallbackEpisode: Int): EpisodeDto {
+    val episodeNumber = episode ?: fallbackEpisode
+    val episodeId = id.ifBlank { "$showId:$seasonNumber:$episodeNumber" }
+    return EpisodeDto(
+        airDate = dateFromMeta(released ?: firstAired, null, null),
+        episodeNumber = episodeNumber,
+        id = episodeId.hashCode(),
+        name = name ?: title ?: "Episode $episodeNumber",
+        overview = overview ?: description ?: "",
+        runtime = parseRuntime(runtime),
+        seasonNumber = seasonNumber,
+        showId = showId,
+        stillPath = thumbnail,
+        voteAverage = rating?.toDoubleOrNull() ?: 0.0
+    )
 }

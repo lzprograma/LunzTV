@@ -16,7 +16,7 @@ import javax.inject.Singleton
 
 /**
  * Every cache the app keeps for speed, as one thing Settings can size and clear: artwork (Coil),
- * TMDB answers (OkHttp), Home's built lists, recently found streams and remembered id mappings.
+ * Cinemeta answers (OkHttp), Home's built lists, recently found streams and remembered id mappings.
  * None of it is user data; downloads, progress and saved subtitles live elsewhere and are never
  * touched here.
  */
