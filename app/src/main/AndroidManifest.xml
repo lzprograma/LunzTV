@@ -19,6 +19,8 @@
     <!-- TV (Leanback): optional so phones are unaffected; touchscreen likewise. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.faketouch" android:required="false" />
+    <uses-feature android:name="android.hardware.dpad" android:required="false" />
 
     <application
         android:name=".OpenStreamApp"
@@ -26,6 +28,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@mipmap/ic_launcher"
+        android:banner="@drawable/tv_banner"
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
@@ -34,6 +37,10 @@
         android:usesCleartextTraffic="true"
         android:enableOnBackInvokedCallback="true"
         tools:targetApi="31">
+        <!-- Explicitly state that the TV UI is designed for remote/D-pad navigation. -->
+        <property
+            android:name="android.software.leanback.supports_touch"
+            android:value="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
