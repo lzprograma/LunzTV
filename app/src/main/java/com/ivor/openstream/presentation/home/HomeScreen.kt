@@ -58,6 +58,7 @@ import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -93,6 +94,10 @@ import com.ivor.openstream.domain.model.WatchProgress
 import com.ivor.openstream.ui.theme.ExpressiveShapes
 import java.util.Locale
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import java.time.Duration
+import java.time.LocalDate
+import java.time.ZoneId
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -243,6 +248,8 @@ private fun HeroSection(
             ProfileSwitchButton(profile = profile, onSwitch = onSwitchProfile, onKidsTap = onKidsTap)
         }
 
+        DoomsdayCountdownBanner()
+
         if (items.isNotEmpty()) {
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                 if (maxWidth < 600.dp) {
@@ -275,6 +282,82 @@ private fun HeroSection(
             }
         }
     }
+
+@Composable
+private fun DoomsdayCountdownBanner() {
+    val releaseAt = remember {
+        LocalDate.of(2026, 12, 16).atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+    }
+    var remainingMs by remember { mutableStateOf((releaseAt - System.currentTimeMillis()).coerceAtLeast(0L)) }
+    LaunchedEffect(releaseAt) {
+        while (remainingMs > 0L) {
+            remainingMs = (releaseAt - System.currentTimeMillis()).coerceAtLeast(0L)
+            delay(1_000L)
+        }
+    }
+    val days = remainingMs / 86_400_000L
+    val hours = (remainingMs / 3_600_000L) % 24
+    val minutes = (remainingMs / 60_000L) % 60
+    val seconds = (remainingMs / 1_000L) % 60
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .height(196.dp)
+            .clip(ExpressiveShapes.extraLarge)
+    ) {
+        AsyncImage(
+            model = "https://cdn.marvel.com/content/2x/avengersdoomsday_lob_crd_03.webp",
+            contentDescription = stringResource(R.string.doomsday_poster_description),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0f to Color.Black.copy(alpha = 0.88f),
+                        0.58f to Color.Black.copy(alpha = 0.48f),
+                        1f to Color.Transparent
+                    )
+                )
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                .padding(start = 20.dp, end = 16.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.doomsday_banner_title),
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.Black,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = stringResource(R.string.doomsday_banner_release),
+                style = MaterialTheme.typography.labelLarge,
+                color = Color.White.copy(alpha = 0.9f),
+                modifier = Modifier.padding(top = 4.dp)
+            )
+            Text(
+                text = if (remainingMs > 0L) {
+                    stringResource(R.string.doomsday_countdown, days, hours, minutes, seconds)
+                } else {
+                    stringResource(R.string.doomsday_now_showing)
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+                modifier = Modifier.padding(top = 10.dp)
+            )
+        }
+    }
+}
+
 }
 
 /** 0 for a sliver at the carousel's edge, 1 for the focused card; used to fade text in. */
