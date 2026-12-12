@@ -1,6 +1,7 @@
 package com.ivor.openstream.data.downloads.ldc
 
 import java.io.File
+import java.nio.file.Files
 import java.util.Random
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -10,7 +11,7 @@ import org.junit.Test
 class LdcOfflineContainerTest {
     @Test
     fun roundTripsAndSupportsRandomAccessAcrossBlockBoundaries() {
-        val directory = createTempDir(prefix = "ldc-test")
+        val directory = Files.createTempDirectory("ldc-test").toFile()
         try {
             val source = File(directory, "source.bin")
             val encoded = File(directory, "movie.ldc")
@@ -32,7 +33,7 @@ class LdcOfflineContainerTest {
 
     @Test
     fun doesNotCompressIncompressiblePayloadAndReportsNoSavings() {
-        val directory = createTempDir(prefix = "ldc-video-test")
+        val directory = Files.createTempDirectory("ldc-video-test").toFile()
         try {
             val source = File(directory, "video.bin")
             val encoded = File(directory, "video.ldc")
