@@ -282,6 +282,8 @@ private fun HeroSection(
         }
     }
 
+}
+
 @Composable
 private fun DoomsdayCountdownBanner() {
     val releaseAt = remember {
@@ -355,8 +357,6 @@ private fun DoomsdayCountdownBanner() {
             )
         }
     }
-}
-
 }
 
 /** 0 for a sliver at the carousel's edge, 1 for the focused card; used to fade text in. */
