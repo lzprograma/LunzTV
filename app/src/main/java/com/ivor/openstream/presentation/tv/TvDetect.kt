@@ -16,7 +16,13 @@ object TvDetect {
         if (pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION)) return true
         val uiMode = (context.getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)
             ?.currentModeType ?: Configuration.UI_MODE_TYPE_UNDEFINED
-        return uiMode == Configuration.UI_MODE_TYPE_TELEVISION
+        if (uiMode == Configuration.UI_MODE_TYPE_TELEVISION) return true
+
+        // A number of generic AOSP TV boxes omit both LEANBACK and TELEVISION feature flags.
+        // If neither real touch nor fake-touch input is exposed, prefer the D-pad-first TV shell.
+        val hasTouch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN) ||
+            pm.hasSystemFeature(PackageManager.FEATURE_FAKETOUCH)
+        return !hasTouch
     }
 
     /** Honor the system animator scale: no focus zoom when the user disabled animation. */
