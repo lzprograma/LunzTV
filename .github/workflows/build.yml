@@ -175,7 +175,7 @@ jobs:
           SIGNED="$RUNNER_TEMP/$(basename "${APK%.apk}")-compat-signed.apk"
           "$BUILD_TOOLS_DIR/apksigner" sign \\
             --ks "$KEYSTORE" \\
-            --ks-key-alias androiddebugkey \\
+            --ks-key-alias lunztv-tvbox-debug \\
             --ks-pass pass:android \\
             --key-pass pass:android \\
             --v1-signing-enabled true \\
