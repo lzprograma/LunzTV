@@ -44,14 +44,21 @@ class OpenStreamApp : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         Diagnostics.installCrashRecorder(this)
-        // Daily episode check, only while the toggle is on.
-        if (appSettingsStore.current.episodeNotifications &&
-            !EpisodeAlarm.isScheduled(this)
-        ) {
-            EpisodeAlarm.schedule(this)
+        // These are background conveniences, not prerequisites for opening the app.
+        // Isolate each one: a broken alarm/WorkManager/storage state must not crash startup.
+        runCatching {
+            if (appSettingsStore.current.episodeNotifications &&
+                !EpisodeAlarm.isScheduled(this)
+            ) {
+                EpisodeAlarm.schedule(this)
+            }
+        }.onFailure {
+            android.util.Log.w("OpenStreamApp", "Episode alarm setup skipped", it)
         }
-        smartDownloads.start()
-        watchedDownloadCleaner.start()
+        runCatching { smartDownloads.start() }
+            .onFailure { android.util.Log.w("OpenStreamApp", "Smart downloads startup skipped", it) }
+        runCatching { watchedDownloadCleaner.start() }
+            .onFailure { android.util.Log.w("OpenStreamApp", "Download cleanup startup skipped", it) }
     }
 
     /**
