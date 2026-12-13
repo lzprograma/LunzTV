@@ -166,17 +166,16 @@ jobs:
         set -euo pipefail
         SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
         BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
-        KEYSTORE="$RUNNER_TEMP/lunztv-debug-compat.jks"
-        keytool -genkeypair -noprompt \\
-          -keystore "$KEYSTORE" -storepass android -keypass android \\
-          -alias lunztv-debug -keyalg RSA -keysize 2048 -validity 10000 \\
-          -dname "CN=LunzTV Debug,O=LunzTV,C=BR"
+        # Reuse the exact debug keystore Gradle used to sign this APK.
+        # This avoids replacing its certificate while adding the older signature schemes.
+        KEYSTORE="$HOME/.android/debug.keystore"
+        test -s "$KEYSTORE"
         shopt -s nullglob
         for APK in app/build/outputs/apk/debug/*.apk; do
           SIGNED="$RUNNER_TEMP/$(basename "${APK%.apk}")-compat-signed.apk"
           "$BUILD_TOOLS_DIR/apksigner" sign \\
             --ks "$KEYSTORE" \\
-            --ks-key-alias lunztv-debug \\
+            --ks-key-alias androiddebugkey \\
             --ks-pass pass:android \\
             --key-pass pass:android \\
             --v1-signing-enabled true \\
