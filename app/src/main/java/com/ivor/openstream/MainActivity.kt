@@ -198,6 +198,7 @@ class MainActivity : ComponentActivity() {
             }
             }
         }
+        if (!tvBoxMode) startOptionalMobileServices()
     }
 
     /**
@@ -217,7 +218,6 @@ class MainActivity : ComponentActivity() {
             runCatching { watchedDownloadCleanerProvider.get().start() }
                 .onFailure { android.util.Log.w("MainActivity", "Download cleanup startup skipped", it) }
         }
-        if (!tvBoxMode) startOptionalMobileServices()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
