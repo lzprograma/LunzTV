@@ -121,10 +121,10 @@ jobs:
           esac
 
           release_signing_configured=true
-          for variable in \\
-            OPENSTREAM_KEYSTORE_BASE64 \\
-            OPENSTREAM_KEYSTORE_PASSWORD \\
-            OPENSTREAM_KEY_ALIAS \\
+          for variable in \
+            OPENSTREAM_KEYSTORE_BASE64 \
+            OPENSTREAM_KEYSTORE_PASSWORD \
+            OPENSTREAM_KEY_ALIAS \
             OPENSTREAM_KEY_PASSWORD
           do
             if [[ -z "${!variable}" ]]; then
