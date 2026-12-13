@@ -1,5 +1,7 @@
 pluginManagement {
     repositories {
+        // Kotlin/Compose and community plugin marker artifacts are published here.
+        gradlePluginPortal()
         google {
             content {
                 includeGroupByRegex("com\\.android.*")
@@ -8,7 +10,6 @@ pluginManagement {
             }
         }
         mavenCentral()
-        gradlePluginPortal()
     }
 }
 dependencyResolutionManagement {
