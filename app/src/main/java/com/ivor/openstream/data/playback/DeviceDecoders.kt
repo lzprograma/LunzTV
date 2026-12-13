@@ -1,6 +1,7 @@
 package com.ivor.openstream.data.playback
 
 import android.media.MediaCodecList
+import android.os.Build
 import androidx.media3.common.MimeTypes
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
@@ -26,7 +27,23 @@ class DeviceDecoders @Inject constructor() {
 
     private fun probe(mimeType: String): Boolean = runCatching {
         MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
-            !info.isEncoder && info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) }
+            !info.isEncoder &&
+                info.supportedTypes.any { it.equals(mimeType, ignoreCase = true) } &&
+                info.isLikelyHardwareDecoder()
         }
-    }.getOrDefault(true)
+    }.getOrDefault(false)
+
+    /**
+     * API 29 exposes the platform's hardware/software classification. On Android 7-9,
+     * use the long-standing Android software codec names as a conservative fallback.
+     * A false negative only prefers H.264; Media3 decoder fallback still gets the final say.
+     */
+    private fun android.media.MediaCodecInfo.isLikelyHardwareDecoder(): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return isHardwareAccelerated && !isSoftwareOnly
+        }
+        val codecName = name.lowercase(java.util.Locale.ROOT)
+        return !codecName.startsWith("omx.google.") &&
+            !codecName.startsWith("c2.android.")
+    }
 }
