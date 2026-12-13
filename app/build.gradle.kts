@@ -59,6 +59,13 @@ android {
     }
 
     signingConfigs {
+        // Some older TV-box package installers still expect the legacy JAR
+        // signature in addition to the modern APK v2 signature.
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+
         if (hasReleaseSigning) {
             create("release") {
                 storeFile = rootProject.file(requireNotNull(releaseKeystorePath))
