@@ -238,8 +238,11 @@ jobs:
     - name: Smoke-test TV Box cold start on Android TV
       uses: reactivecircus/android-emulator-runner@v2
       with:
-        api-level: 29
-        target: android-tv
+        # Google APIs x86_64 images are published for this API level; the
+        # Android 29 Android TV x86_64 image is no longer present in SDK feeds.
+        # TV navigation is still exercised because TV_BOX_EDITION is compiled true.
+        api-level: 35
+        target: google_apis
         arch: x86_64
         disable-animations: true
         emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
@@ -260,6 +263,17 @@ jobs:
           sleep 8
           if ! adb shell pidof com.ivor.openstream.debug >/dev/null 2>&1; then
             echo "TV Box process is not alive after cold start." >&2
+            adb logcat -d -v threadtime | tail -n 1200
+            exit 1
+          fi
+          # Exercise remote-control focus/navigation without selecting a title.
+          adb shell input keyevent KEYCODE_DPAD_RIGHT
+          adb shell input keyevent KEYCODE_DPAD_DOWN
+          adb shell input keyevent KEYCODE_DPAD_LEFT
+          adb shell input keyevent KEYCODE_DPAD_UP
+          sleep 2
+          if ! adb shell pidof com.ivor.openstream.debug >/dev/null 2>&1; then
+            echo "TV Box process died while handling D-pad navigation." >&2
             adb logcat -d -v threadtime | tail -n 1200
             exit 1
           fi
