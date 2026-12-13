@@ -160,6 +160,32 @@ jobs:
         TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
       run: ./gradlew testDebugUnitTest assembleDebug
 
+    - name: Re-sign debug APKs for broad installer compatibility
+      shell: bash
+      run: |
+        set -euo pipefail
+        SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
+        BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+        KEYSTORE="$RUNNER_TEMP/lunztv-debug-compat.jks"
+        keytool -genkeypair -noprompt \\
+          -keystore "$KEYSTORE" -storepass android -keypass android \\
+          -alias lunztv-debug -keyalg RSA -keysize 2048 -validity 10000 \\
+          -dname "CN=LunzTV Debug,O=LunzTV,C=BR"
+        shopt -s nullglob
+        for APK in app/build/outputs/apk/debug/*.apk; do
+          SIGNED="$RUNNER_TEMP/$(basename "${APK%.apk}")-compat-signed.apk"
+          "$BUILD_TOOLS_DIR/apksigner" sign \\
+            --ks "$KEYSTORE" \\
+            --ks-key-alias lunztv-debug \\
+            --ks-pass pass:android \\
+            --key-pass pass:android \\
+            --v1-signing-enabled true \\
+            --v2-signing-enabled true \\
+            --v3-signing-enabled true \\
+            --out "$SIGNED" "$APK"
+          mv "$SIGNED" "$APK"
+        done
+
     - name: Verify universal APK, signature and TV manifest
       shell: bash
       run: |
@@ -173,7 +199,11 @@ jobs:
         "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK" | tee "$RUNNER_TEMP/lunztv-apksigner.txt"
         grep -F "Verified using v1 scheme (JAR signing): true" "$RUNNER_TEMP/lunztv-apksigner.txt"
         grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" "$RUNNER_TEMP/lunztv-apksigner.txt"
-        "$BUILD_TOOLS_DIR/zipalign" -c -v 4 "$APK"
+        grep -F "Verified using v3 scheme (APK Signature Scheme v3): true" "$RUNNER_TEMP/lunztv-apksigner.txt"
+        "$BUILD_TOOLS_DIR/zipalign" -c -P 16 -v 4 "$APK"
+        for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+          unzip -Z1 "$APK" | grep -q "^lib/$abi/"
+        done
         grep -F "sdkVersion:'24'" "$RUNNER_TEMP/lunztv-tvbox-badging.txt"
         grep -F "android.software.leanback" "$RUNNER_TEMP/lunztv-tvbox-badging.txt"
         grep -F "android.hardware.touchscreen" "$RUNNER_TEMP/lunztv-tvbox-badging.txt"
