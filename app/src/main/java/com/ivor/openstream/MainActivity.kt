@@ -29,6 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.ivor.openstream.data.license.LicenseManager
+import com.ivor.openstream.data.downloads.SmartDownloads
+import com.ivor.openstream.data.downloads.WatchedDownloadCleaner
+import com.ivor.openstream.data.notifications.EpisodeAlarm
+import com.ivor.openstream.presentation.tv.TvDetect
 import com.ivor.openstream.presentation.license.LicenseGate
 import com.ivor.openstream.presentation.navigation.AppNavigation
 import com.ivor.openstream.presentation.navigation.DeepLinkRequest
@@ -54,8 +58,16 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var appSettings: AppSettingsStore
 
+    // Constructing the playback graph at Activity creation opens the download cache and
+    // probes optional Cast/codec services. TV launch must not depend on either operation.
     @Inject
-    lateinit var playbackSession: PlaybackSession
+    lateinit var playbackSessionProvider: dagger.Lazy<PlaybackSession>
+
+    @Inject
+    lateinit var smartDownloadsProvider: dagger.Lazy<SmartDownloads>
+
+    @Inject
+    lateinit var watchedDownloadCleanerProvider: dagger.Lazy<WatchedDownloadCleaner>
 
     private var shortcutRequest by mutableStateOf<ShortcutRequest?>(null)
     private var deepLinkRequest by mutableStateOf<DeepLinkRequest?>(null)
@@ -108,12 +120,15 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        // Cast and launcher shortcuts are optional integrations. A missing/broken
-        // Play Services implementation on generic TV boxes must never abort the main UI.
-        runCatching { playbackSession.initCast() }
-            .onFailure { android.util.Log.w("MainActivity", "Cast initialization skipped", it) }
-        runCatching { AppShortcut.publish(this) }
-            .onFailure { android.util.Log.w("MainActivity", "Launcher shortcuts unavailable", it) }
+        // This branch produces a dedicated TV Box edition. Cast and phone shortcuts
+        // are intentionally not initialized on TV hardware; they are optional phone features.
+        val tvBoxMode = BuildConfig.TV_BOX_EDITION || TvDetect.isTv(this)
+        if (!tvBoxMode) {
+            runCatching { playbackSessionProvider.get().initCast() }
+                .onFailure { android.util.Log.w("MainActivity", "Cast initialization skipped", it) }
+            runCatching { AppShortcut.publish(this) }
+                .onFailure { android.util.Log.w("MainActivity", "Launcher shortcuts unavailable", it) }
+        }
         // Only a fresh launch; a recreated activity already acted on its shortcut.
         if (savedInstanceState == null) handleLaunchIntent(intent)
 
@@ -185,6 +200,26 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /**
+     * Phone-only conveniences are deferred until after the first Activity frame. They are not
+     * required to render Home and must not be part of the TV Box startup dependency graph.
+     */
+    private fun startOptionalMobileServices() {
+        if (BuildConfig.TV_BOX_EDITION || TvDetect.isTv(this)) return
+        window.decorView.post {
+            runCatching {
+                if (appSettings.current.episodeNotifications && !EpisodeAlarm.isScheduled(this)) {
+                    EpisodeAlarm.schedule(this)
+                }
+            }.onFailure { android.util.Log.w("MainActivity", "Episode alarm setup skipped", it) }
+            runCatching { smartDownloadsProvider.get().start() }
+                .onFailure { android.util.Log.w("MainActivity", "Smart downloads startup skipped", it) }
+            runCatching { watchedDownloadCleanerProvider.get().start() }
+                .onFailure { android.util.Log.w("MainActivity", "Download cleanup startup skipped", it) }
+        }
+        if (!tvBoxMode) startOptionalMobileServices()
+    }
+
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // A dialog, sheet, the keyboard or recents brought the bars back; put them away again.
@@ -212,8 +247,12 @@ class MainActivity : ComponentActivity() {
             android.view.KeyEvent.KEYCODE_VOLUME_DOWN -> false
             else -> return super.dispatchKeyEvent(event)
         }
-        if (!playbackSession.castStatus.value.isCasting) return super.dispatchKeyEvent(event)
-        if (event.action == android.view.KeyEvent.ACTION_DOWN) playbackSession.adjustCastVolume(up)
+        // TV Box volume keys always belong to the system volume service.
+        if (BuildConfig.TV_BOX_EDITION || TvDetect.isTv(this)) return super.dispatchKeyEvent(event)
+        val session = runCatching { playbackSessionProvider.get() }.getOrNull()
+            ?: return super.dispatchKeyEvent(event)
+        if (!session.castStatus.value.isCasting) return super.dispatchKeyEvent(event)
+        if (event.action == android.view.KeyEvent.ACTION_DOWN) session.adjustCastVolume(up)
         return true
     }
 }
