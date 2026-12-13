@@ -806,21 +806,28 @@ class PlaybackSession @Inject constructor(
     fun initCast() {
         if (castInitAttempted) return
         castInitAttempted = true
-        val cast = runCatching { CastContext.getSharedInstance(context) }
-            .onFailure { Log.w(TAG, "Cast unavailable: ${it.message}") }
-            .getOrNull() ?: return
-        castContext = cast
-        val remote = CastPlayer(cast, CastMediaItemConverter(context))
-        remote.addListener(castListener)
-        remote.setSessionAvailabilityListener(object : SessionAvailabilityListener {
-            override fun onCastSessionAvailable() = onCastConnected()
-            override fun onCastSessionUnavailable() = onCastDisconnected()
-        })
-        castPlayer = remote
-        cast.addCastStateListener { refreshCastStatus() }
-        refreshCastStatus()
-        // A session that survived an app restart is already up.
-        if (remote.isCastSessionAvailable) onCastConnected()
+        // Some generic Android TV firmware ships incomplete or incompatible Play Services.
+        // Keep every Cast operation behind one failure boundary; local playback remains available.
+        try {
+            val cast = CastContext.getSharedInstance(context)
+            val remote = CastPlayer(cast, CastMediaItemConverter(context))
+            remote.addListener(castListener)
+            remote.setSessionAvailabilityListener(object : SessionAvailabilityListener {
+                override fun onCastSessionAvailable() = onCastConnected()
+                override fun onCastSessionUnavailable() = onCastDisconnected()
+            })
+            castContext = cast
+            castPlayer = remote
+            cast.addCastStateListener { refreshCastStatus() }
+            refreshCastStatus()
+            // A session that survived an app restart is already up.
+            if (remote.isCastSessionAvailable) onCastConnected()
+        } catch (error: Throwable) {
+            castPlayer = null
+            castContext = null
+            _castStatus.value = CastStatus()
+            Log.w(TAG, "Cast initialization failed; continuing without Cast", error)
+        }
     }
 
     /** Disconnects from the TV; playback carries on (paused) on the phone. */
