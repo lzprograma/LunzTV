@@ -59,11 +59,16 @@ android {
     }
 
     signingConfigs {
-        // Some older TV-box package installers still expect the legacy JAR
-        // signature in addition to the modern APK v2 signature.
-        getByName("debug") {
+        // Stable, test-only signing identity so each CI build can update the
+        // previously installed .debug package on a TV box.
+        create("tvboxDebug") {
+            storeFile = rootProject.file("ci/lunztv-tvbox-debug.keystore")
+            storePassword = "android"
+            keyAlias = "lunztv-tvbox-debug"
+            keyPassword = "android"
             enableV1Signing = true
             enableV2Signing = true
+            enableV3Signing = true
         }
 
         if (hasReleaseSigning) {
@@ -91,6 +96,7 @@ android {
         debug {
             applicationIdSuffix = ".debug"
             versionNameSuffix = "-debug"
+            signingConfig = signingConfigs.getByName("tvboxDebug")
         }
     }
     compileOptions {
