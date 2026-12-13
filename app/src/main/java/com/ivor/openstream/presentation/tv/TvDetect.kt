@@ -25,7 +25,7 @@ object TvDetect {
         // Some generic AOSP TV boxes expose no Leanback/Television feature. A large display
         // without touch input and with a D-pad/keyboard is a practical TV fallback.
         val hasTouch = pm.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
-        val hasDpad = pm.hasSystemFeature(PackageManager.FEATURE_DPAD)
+        val hasDpad = pm.hasSystemFeature("android.hardware.dpad")
         val hasKeyboard = context.resources.configuration.keyboard != Configuration.KEYBOARD_NOKEYS
         val screenSize = context.resources.configuration.screenLayout and
             Configuration.SCREENLAYOUT_SIZE_MASK
