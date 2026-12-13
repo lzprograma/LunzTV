@@ -9,68 +9,53 @@ import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import com.ivor.openstream.data.cache.CacheBudget
 import com.ivor.openstream.data.diagnostics.Diagnostics
-import com.ivor.openstream.data.downloads.SmartDownloads
-import com.ivor.openstream.data.downloads.WatchedDownloadCleaner
-import com.ivor.openstream.data.notifications.EpisodeAlarm
 import com.ivor.openstream.data.settings.AppDns
-import com.ivor.openstream.data.settings.AppLocale
 import com.ivor.openstream.data.settings.AppSettingsStore
 import com.ivor.openstream.data.settings.CacheSize
 import dagger.hilt.android.HiltAndroidApp
+import okhttp3.Dns
 import okhttp3.OkHttpClient
 import okio.Path.Companion.toOkioPath
 import java.io.File
 import javax.inject.Inject
 
+/**
+ * Application entry point. It deliberately does not eagerly resolve download, playback,
+ * Cast or notification graphs: Android TV boxes frequently ship reduced vendor services and
+ * removable-storage implementations. Those features are resolved by the screen that uses them.
+ */
 @HiltAndroidApp
 class OpenStreamApp : Application(), SingletonImageLoader.Factory {
 
-    @Inject
-    lateinit var appDns: AppDns
-
-    @Inject
-    lateinit var appSettingsStore: AppSettingsStore
-
-    @Inject
-    lateinit var smartDownloads: SmartDownloads
-
-    @Inject
-    lateinit var watchedDownloadCleaner: WatchedDownloadCleaner
+    // Lazy avoids constructing the networking/settings graph during Application injection.
+    @Inject lateinit var appDns: dagger.Lazy<AppDns>
+    @Inject lateinit var appSettingsStore: dagger.Lazy<AppSettingsStore>
 
     override fun attachBaseContext(base: Context) {
-        super.attachBaseContext(AppLocale.wrap(base, AppLocale.savedTag(base)))
+        super.attachBaseContext(com.ivor.openstream.data.settings.AppLocale.wrap(
+            base,
+            com.ivor.openstream.data.settings.AppLocale.savedTag(base)
+        ))
     }
 
     override fun onCreate() {
         super.onCreate()
+        // Install after Hilt's generated Application injection, but before any Activity,
+        // ViewModel or background task can run. Application injection contains only Lazy handles.
         Diagnostics.installCrashRecorder(this)
-        // These are background conveniences, not prerequisites for opening the app.
-        // Isolate each one: a broken alarm/WorkManager/storage state must not crash startup.
-        runCatching {
-            if (appSettingsStore.current.episodeNotifications &&
-                !EpisodeAlarm.isScheduled(this)
-            ) {
-                EpisodeAlarm.schedule(this)
-            }
-        }.onFailure {
-            android.util.Log.w("OpenStreamApp", "Episode alarm setup skipped", it)
-        }
-        runCatching { smartDownloads.start() }
-            .onFailure { android.util.Log.w("OpenStreamApp", "Smart downloads startup skipped", it) }
-        runCatching { watchedDownloadCleaner.start() }
-            .onFailure { android.util.Log.w("OpenStreamApp", "Download cleanup startup skipped", it) }
     }
 
     /**
-     * Artwork goes through the app's DNS setting too, so posters load where TMDB's DNS is blocked.
-     * The disk cache stays in Coil's default folder (so nothing cached earlier is lost) and is
-     * sized by the Cache size setting.
+     * Artwork uses the same DNS preference as API requests. A resolver failure must not prevent
+     * the home screen from rendering; fall back to Android's system DNS for image requests.
      */
     override fun newImageLoader(context: PlatformContext): ImageLoader {
-        val client = OkHttpClient.Builder().dns(appDns).build()
+        val dns = runCatching { appDns.get() }.getOrElse { Dns.SYSTEM }
+        val client = OkHttpClient.Builder().dns(dns).build()
         val directory = File(cacheDir, CacheBudget.IMAGE_DIR)
-        // Hilt injects in onCreate; nothing should ask for images before that, but never crash on it.
-        val wanted = (if (::appSettingsStore.isInitialized) appSettingsStore.current.cacheSize else CacheSize.STANDARD).imageBytes
+        val wanted = runCatching { appSettingsStore.get().current.cacheSize.imageBytes }
+            .getOrDefault(CacheSize.STANDARD.imageBytes)
+
         return ImageLoader.Builder(context)
             .components { add(OkHttpNetworkFetcherFactory(client)) }
             .diskCache {
