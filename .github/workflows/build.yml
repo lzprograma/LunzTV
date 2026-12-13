@@ -197,12 +197,18 @@ jobs:
             --ks-key-alias lunztv-tvbox-debug \
             --ks-pass pass:android \
             --key-pass pass:android \
+            --min-sdk-version 23 \
             --v1-signing-enabled true \
             --v2-signing-enabled true \
             --v3-signing-enabled true \
             --out "$SIGNED" \
             "$APK"
           mv "$SIGNED" "$APK"
+          SIGNATURE_REPORT="$RUNNER_TEMP/$(basename "$APK").signature.txt"
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "$APK" | tee "$SIGNATURE_REPORT"
+          grep -F "Verified using v1 scheme (JAR signing): true" "$SIGNATURE_REPORT"
+          grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" "$SIGNATURE_REPORT"
+          grep -F "Verified using v3 scheme (APK Signature Scheme v3): true" "$SIGNATURE_REPORT"
         done
 
     - name: Verify universal APK, signature and TV manifest
