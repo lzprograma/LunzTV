@@ -233,6 +233,42 @@ jobs:
         grep -F "android.hardware.touchscreen" "$RUNNER_TEMP/lunztv-tvbox-badging.txt"
         echo "APK archive, alignment, signature and TV manifest checks passed."
 
+    # Compilation is not a launch test. Run the dedicated TV Box package on a real
+    # Android TV system image and fail the build if the process dies on cold start.
+    - name: Smoke-test TV Box cold start on Android TV
+      uses: reactivecircus/android-emulator-runner@v2
+      with:
+        api-level: 29
+        target: android-tv
+        arch: x86_64
+        disable-animations: true
+        emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+        script: |
+          set -euo pipefail
+          APK="$(find app/build/outputs/apk/debug -maxdepth 1 -type f -name '*universal*.apk' -print -quit)"
+          test -s "$APK"
+          adb install -r "$APK"
+          adb logcat -c
+          adb shell am force-stop com.ivor.openstream.debug
+          adb shell am start -W -n com.ivor.openstream.debug/com.ivor.openstream.MainActivity
+          for attempt in $(seq 1 20); do
+            if adb shell pidof com.ivor.openstream.debug >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          sleep 8
+          if ! adb shell pidof com.ivor.openstream.debug >/dev/null 2>&1; then
+            echo "TV Box process is not alive after cold start." >&2
+            adb logcat -d -v threadtime | tail -n 1200
+            exit 1
+          fi
+          if adb logcat -d -v threadtime | grep -E 'FATAL EXCEPTION|Fatal signal|Process: com\\.ivor\\.openstream\\.debug'; then
+            echo "Fatal startup error detected in TV Box process." >&2
+            exit 1
+          fi
+          echo "TV Box process survived cold start on Android TV API 29."
+
     - name: Upload Debug APK (Universal)
       uses: actions/upload-artifact@v7
       with:
