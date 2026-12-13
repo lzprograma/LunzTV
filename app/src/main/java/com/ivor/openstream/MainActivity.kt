@@ -108,8 +108,12 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        playbackSession.initCast()
-        AppShortcut.publish(this)
+        // Cast and launcher shortcuts are optional integrations. A missing/broken
+        // Play Services implementation on generic TV boxes must never abort the main UI.
+        runCatching { playbackSession.initCast() }
+            .onFailure { android.util.Log.w("MainActivity", "Cast initialization skipped", it) }
+        runCatching { AppShortcut.publish(this) }
+            .onFailure { android.util.Log.w("MainActivity", "Launcher shortcuts unavailable", it) }
         // Only a fresh launch; a recreated activity already acted on its shortcut.
         if (savedInstanceState == null) handleLaunchIntent(intent)
 
