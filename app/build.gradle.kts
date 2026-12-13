@@ -172,6 +172,9 @@ dependencies {
     // Dependency Injection
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // Hilt 2.60.1 bundles a metadata reader capped at Kotlin 2.4.0.
+    // Put the matching reader on KSP's processor classpath for Kotlin 2.5 metadata.
+    ksp(libs.kotlin.metadata.jvm)
 
     // Media3
     implementation(libs.androidx.media3.exoplayer)
