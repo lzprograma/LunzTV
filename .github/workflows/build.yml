@@ -40,6 +40,7 @@ jobs:
     outputs:
       allowed: ${{ steps.gate.outputs.allowed }}
       is-fork-pr: ${{ steps.gate.outputs.is-fork-pr }}
+      release-signing-configured: ${{ steps.gate.outputs.release-signing-configured }}
     steps:
       - name: Check the actor is the owner or a trusted collaborator
         id: gate
@@ -56,6 +57,10 @@ jobs:
           # Commas are tolerated here; the release gate in telegram-notify.yml
           # matches on spaces, so prefer spaces.
           EXTRA_TRUSTED: ${{ vars.TRUSTED_ACTORS }}
+          OPENSTREAM_KEYSTORE_BASE64: ${{ secrets.OPENSTREAM_KEYSTORE_BASE64 }}
+          OPENSTREAM_KEYSTORE_PASSWORD: ${{ secrets.OPENSTREAM_KEYSTORE_PASSWORD }}
+          OPENSTREAM_KEY_ALIAS: ${{ secrets.OPENSTREAM_KEY_ALIAS }}
+          OPENSTREAM_KEY_PASSWORD: ${{ secrets.OPENSTREAM_KEY_PASSWORD }}
         run: |
           set -euo pipefail
 
@@ -115,11 +120,27 @@ jobs:
               ;;
           esac
 
+          release_signing_configured=true
+          for variable in \\
+            OPENSTREAM_KEYSTORE_BASE64 \\
+            OPENSTREAM_KEYSTORE_PASSWORD \\
+            OPENSTREAM_KEY_ALIAS \\
+            OPENSTREAM_KEY_PASSWORD
+          do
+            if [[ -z "${!variable}" ]]; then
+              release_signing_configured=false
+            fi
+          done
+
           echo "allowed=${allowed}" >> "$GITHUB_OUTPUT"
           echo "is-fork-pr=${is_fork_pr}" >> "$GITHUB_OUTPUT"
+          echo "release-signing-configured=${release_signing_configured}" >> "$GITHUB_OUTPUT"
 
           if [ "${allowed}" = "true" ]; then
             echo "Authorized: ${ACTOR} (${reason})." >> "$GITHUB_STEP_SUMMARY"
+            if [[ "${release_signing_configured}" != "true" && "${is_fork_pr}" != "true" ]]; then
+              echo "Release APK skipped: release signing secrets are not configured. The universal Debug APK build and validation still run." >> "$GITHUB_STEP_SUMMARY"
+            fi
           else
             {
               echo "### Build skipped"
@@ -174,7 +195,29 @@ jobs:
         grep -F "Verified using v1 scheme (JAR signing): true" "$RUNNER_TEMP/lunztv-apksigner.txt"
         grep -F "Verified using v2 scheme (APK Signature Scheme v2): true" "$RUNNER_TEMP/lunztv-apksigner.txt"
         grep -F "Verified using v3 scheme (APK Signature Scheme v3): true" "$RUNNER_TEMP/lunztv-apksigner.txt"
-        "$BUILD_TOOLS_DIR/zipalign" -c -P 16 -v 4 "$APK"
+        "$BUILD_TOOLS_DIR/zipalign" -v -c -P 16 4 "$APK"
+
+        # Check ELF LOAD segment alignment too. ZIP entry alignment alone does
+        # not make a prebuilt .so safe on 16 KB page-size Android devices.
+        NATIVE_DIR="$RUNNER_TEMP/lunztv-native-libs"
+        mkdir -p "$NATIVE_DIR"
+        unzip -q "$APK" 'lib/*/*.so' -d "$NATIVE_DIR"
+        NATIVE_COUNT=0
+        while IFS= read -r -d '' LIBRARY; do
+          NATIVE_COUNT=$((NATIVE_COUNT + 1))
+          LOAD_ALIGNMENTS="$(readelf -lW "$LIBRARY" | awk '$1 == "LOAD" { print $NF }')"
+          test -n "$LOAD_ALIGNMENTS"
+          while IFS= read -r ALIGNMENT; do
+            [[ "$ALIGNMENT" =~ ^0x[0-9a-fA-F]+$ ]]
+            ALIGNMENT_DECIMAL=$((16#${ALIGNMENT#0x}))
+            if (( ALIGNMENT_DECIMAL < 16384 )); then
+              echo "16 KB ELF alignment failure: $LIBRARY has LOAD alignment $ALIGNMENT" >&2
+              exit 1
+            fi
+          done <<< "$LOAD_ALIGNMENTS"
+        done < <(find "$NATIVE_DIR/lib" -type f -name '*.so' -print0)
+        echo "Validated $NATIVE_COUNT native libraries for 16 KB ELF page alignment."
+
         for abi in armeabi-v7a arm64-v8a x86 x86_64; do
           unzip -Z1 "$APK" | grep -q "^lib/$abi/"
         done
@@ -212,7 +255,7 @@ jobs:
     needs: authorize
     # Fork PRs never receive the signing secrets, so a release build there would
     # fail on the keystore decode. Debug still runs for them.
-    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.is-fork-pr != 'true'
+    if: needs.authorize.outputs.allowed == 'true' && needs.authorize.outputs.is-fork-pr != 'true' && needs.authorize.outputs.release-signing-configured == 'true'
     runs-on: ubuntu-latest
     permissions:
       actions: read
