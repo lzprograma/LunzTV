@@ -185,13 +185,13 @@ jobs:
       shell: bash
       run: |
         set -euo pipefail
-        SDK_ROOT="\${ANDROID_HOME:-\${ANDROID_SDK_ROOT}}"
+        SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
         BUILD_TOOLS_DIR="$(find "$SDK_ROOT/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
         KEYSTORE="ci/lunztv-tvbox-debug.keystore"
         test -s "$KEYSTORE"
         shopt -s nullglob
         for APK in app/build/outputs/apk/debug/*.apk; do
-          SIGNED="$RUNNER_TEMP/$(basename "\${APK%.apk}")-compat.apk"
+          SIGNED="$RUNNER_TEMP/$(basename "${APK%.apk}")-compat.apk"
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks "$KEYSTORE" \
             --ks-key-alias lunztv-tvbox-debug \
