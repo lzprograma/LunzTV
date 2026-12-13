@@ -28,8 +28,9 @@ android {
         // SmoothMotion UI requires API 24; Room 2.8.x requires API 23.
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "2.3.1-tvbox"
+        versionCode = 10
+        versionName = "2.3.2-tvbox"
+        buildConfigField("boolean", "TV_BOX_EDITION", "true")
 
         val localProperties = Properties()
         val localPropertiesFile = rootProject.file("local.properties")
