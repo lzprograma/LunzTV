@@ -30,6 +30,7 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.analytics.AnalyticsListener
@@ -1328,7 +1329,12 @@ class PlaybackSession @Inject constructor(
         val trackSelector = DefaultTrackSelector(context).apply {
             parameters = codecPreferences()
         }
-        val basePlayer = ExoPlayer.Builder(context)
+        // Generic TV boxes often ship vendor codecs that fail at runtime even when they
+        // advertise the format. Let Media3 retry a lower-priority decoder instead of
+        // failing playback immediately; it may be slower, but audio/video can still work.
+        val renderersFactory = DefaultRenderersFactory(context)
+            .setEnableDecoderFallback(true)
+        val basePlayer = ExoPlayer.Builder(context, renderersFactory)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
